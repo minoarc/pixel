@@ -1,0 +1,15 @@
+{
+  "name": "minoarc-studio",
+  "private": true,
+  "description": "The Minoarc studio: draw, open and save Minoarc graphics (palettes, tile sets, sprites, animations) in the browser, with PNG converters",
+  "license": "GPL-3.0-only",
+  "type": "module",
+  "engines": { "node": ">=24.22.1" },
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "test": "node test/studio.test.mjs",
+    "serve": "node scripts/serve.mjs",
+    "png2rgfx": "node converters/png2rgfx.js",
+    "rgfx2png": "node converters/rgfx2png.js"
+  }
+}

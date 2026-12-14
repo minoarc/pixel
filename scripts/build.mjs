@@ -1,0 +1,65 @@
+#!/usr/bin/env node
+// SPDX-License-Identifier: GPL-3.0-only
+// Build the studio as one self-contained page that opens straight from disk
+// (where browsers load no module files) or from any static host:
+//
+//     node scripts/build.mjs [out dir]        (npm run build)
+//
+// dist/index.html is page/index.html with the graphics library and the
+// editor (page/app.js) inlined.
+// The library is src/, ES modules: bundle() joins them, in the order
+// index.js imports them, into one script that sets globalThis.STUDIO. The
+// modules keep to a form this can join without a bundler: one-line
+// `import { ... } from './x.js'`, and `export` only in front of top-level
+// declarations (names unique across src/).
+
+import fs from 'fs';
+import path from 'path';
+import { fileURLToPath } from 'url';
+
+const ROOT = path.dirname(path.dirname(fileURLToPath(import.meta.url)));   // scripts/ is one below the root
+const SRC = path.join(ROOT, 'src');
+const IMPORT = /^import \{[^}]*\} from '\.\/[\w-]+\.js';$/;
+
+// src/ as one classic script: the modules in the order index.js imports them, then index.js.
+export function bundle() {
+  const index = fs.readFileSync(path.join(SRC, 'index.js'), 'utf8');
+  const order = [...index.matchAll(/^import \{[^}]*\} from '\.\/([\w-]+)\.js';$/gm)].map((m) => m[1]).concat('index');
+  const parts = order.map((name) => {
+    const text = fs.readFileSync(path.join(SRC, name + '.js'), 'utf8');
+    for (const line of text.split('\n'))
+      if (/^\s*(import|export)\b/.test(line) && !IMPORT.test(line) &&
+          !/^export (function|const|let|class) /.test(line) && line !== 'export default STUDIO;')
+        throw new Error(`src/${name}.js: "${line.trim()}" is not a form scripts/build.mjs can join`);
+    const body = text.split('\n')
+      .filter((l) => !IMPORT.test(l) && l !== 'export default STUDIO;')
+      .map((l) => l.replace(/^export (function|const|let|class) /, '$1 '))
+      .join('\n');
+    return `// ---- src/${name}.js\n${body}`;
+  });
+  return `(function () {\n'use strict';\n${parts.join('\n')}\nglobalThis.STUDIO = STUDIO;\n})();\n`;
+}
+
+// The page with its placeholders filled; </ is written <\/ so nothing ends the script early.
+function page(file, fills) {
+  let html = fs.readFileSync(path.join(ROOT, file), 'utf8');
+  for (const [marker, value] of fills) {
+    if (html.split(marker).length !== 2) throw new Error(`${file} must hold ${marker} once`);
+    html = html.replace(marker, () => value.replace(/<\//g, '<\\/'));
+  }
+  return html;
+}
+
+function main() {
+  const out = process.argv[2] || path.join(ROOT, 'dist');
+  const html = page('page/index.html', [['/*STUDIO_JS*/', bundle()],
+    ['/*APP_JS*/', fs.readFileSync(path.join(ROOT, 'page', 'app.js'), 'utf8')]]);
+  fs.mkdirSync(out, { recursive: true });
+  fs.writeFileSync(path.join(out, 'index.html'), html);
+  console.log(`${path.join(out, 'index.html')}: ${Buffer.byteLength(html)} bytes`);
+}
+
+const direct = (() => { try { return fs.realpathSync(process.argv[1]) === fileURLToPath(import.meta.url); } catch { return false; } })();
+if (direct) {
+  try { main(); } catch (e) { console.error('scripts/build.mjs: ' + e.message); process.exit(1); }
+}
