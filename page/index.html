@@ -1,0 +1,323 @@
+<!doctype html>
+<!-- SPDX-License-Identifier: GPL-3.0-only -->
+<!-- The Minoarc studio: draw, open and save Minoarc graphics (.rgfx: palettes,
+     tile sets, sprites and animations) in the browser. `npm run build`
+     (scripts/build.mjs) builds it into one self-contained file,
+     dist/index.html, with the graphics library (src/) inlined, so it opens
+     straight from disk. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Minoarc studio</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20viewBox%3D%220%200%208%208%22%20width%3D%2264%22%20height%3D%2264%22%20shape-rendering%3D%22crispEdges%22%20role%3D%22img%22%20aria-label%3D%22M%22%3E%0A%3Cdefs%3E%3ClinearGradient%20id%3D%22g%22%20gradientUnits%3D%22userSpaceOnUse%22%20x1%3D%220%22%20y1%3D%220%22%20x2%3D%220%22%20y2%3D%228%22%3E%3Cstop%20offset%3D%220%22%20stop-color%3D%22%237ff8ff%22/%3E%3Cstop%20offset%3D%22.5%22%20stop-color%3D%22%23ffffff%22/%3E%3Cstop%20offset%3D%22.52%22%20stop-color%3D%22%23ff4fd8%22/%3E%3Cstop%20offset%3D%221%22%20stop-color%3D%22%23ffb347%22/%3E%3C/linearGradient%3E%3C/defs%3E%0A%3Cg%20fill%3D%22url%28%23g%29%22%3E%3Crect%20x%3D%220%22%20y%3D%220%22%20width%3D%222%22%20height%3D%221%22/%3E%3Crect%20x%3D%225%22%20y%3D%220%22%20width%3D%222%22%20height%3D%221%22/%3E%3Crect%20x%3D%220%22%20y%3D%221%22%20width%3D%223%22%20height%3D%221%22/%3E%3Crect%20x%3D%224%22%20y%3D%221%22%20width%3D%223%22%20height%3D%221%22/%3E%3Crect%20x%3D%220%22%20y%3D%222%22%20width%3D%227%22%20height%3D%221%22/%3E%3Crect%20x%3D%220%22%20y%3D%223%22%20width%3D%222%22%20height%3D%221%22/%3E%3Crect%20x%3D%223%22%20y%3D%223%22%20width%3D%221%22%20height%3D%221%22/%3E%3Crect%20x%3D%225%22%20y%3D%223%22%20width%3D%222%22%20height%3D%221%22/%3E%3Crect%20x%3D%220%22%20y%3D%224%22%20width%3D%222%22%20height%3D%221%22/%3E%3Crect%20x%3D%225%22%20y%3D%224%22%20width%3D%222%22%20height%3D%221%22/%3E%3Crect%20x%3D%220%22%20y%3D%225%22%20width%3D%222%22%20height%3D%221%22/%3E%3Crect%20x%3D%225%22%20y%3D%225%22%20width%3D%222%22%20height%3D%221%22/%3E%3Crect%20x%3D%220%22%20y%3D%226%22%20width%3D%222%22%20height%3D%221%22/%3E%3Crect%20x%3D%225%22%20y%3D%226%22%20width%3D%222%22%20height%3D%221%22/%3E%3Crect%20x%3D%229%22%20y%3D%220%22%20width%3D%226%22%20height%3D%221%22/%3E%3Crect%20x%3D%2211%22%20y%3D%221%22%20width%3D%222%22%20height%3D%221%22/%3E%3Crect%20x%3D%2211%22%20y%3D%222%22%20width%3D%222%22%20height%3D%221%22/%3E%3Crect%20x%3D%2211%22%20y%3D%223%22%20width%3D%222%22%20height%3D%221%22/%3E%3Crect%20x%3D%2211%22%20y%3D%224%22%20width%3D%222%22%20height%3D%221%22/%3E%3Crect%20x%3D%2211%22%20y%3D%225%22%20width%3D%222%22%20height%3D%221%22/%3E%3Crect%20x%3D%229%22%20y%3D%226%22%20width%3D%226%22%20height%3D%221%22/%3E%3Crect%20x%3D%2216%22%20y%3D%220%22%20width%3D%222%22%20height%3D%221%22/%3E%3Crect%20x%3D%2221%22%20y%3D%220%22%20width%3D%222%22%20height%3D%221%22/%3E%3Crect%20x%3D%2216%22%20y%3D%221%22%20width%3D%223%22%20height%3D%221%22/%3E%3Crect%20x%3D%2221%22%20y%3D%221%22%20width%3D%222%22%20height%3D%221%22/%3E%3Crect%20x%3D%2216%22%20y%3D%222%22%20width%3D%224%22%20height%3D%221%22/%3E%3Crect%20x%3D%2221%22%20y%3D%222%22%20width%3D%222%22%20height%3D%221%22/%3E%3Crect%20x%3D%2216%22%20y%3D%223%22%20width%3D%222%22%20height%3D%221%22/%3E%3Crect%20x%3D%2219%22%20y%3D%223%22%20width%3D%224%22%20height%3D%221%22/%3E%3Crect%20x%3D%2216%22%20y%3D%224%22%20width%3D%222%22%20height%3D%221%22/%3E%3Crect%20x%3D%2220%22%20y%3D%224%22%20width%3D%223%22%20height%3D%221%22/%3E%3Crect%20x%3D%2216%22%20y%3D%225%22%20width%3D%222%22%20height%3D%221%22/%3E%3Crect%20x%3D%2221%22%20y%3D%225%22%20width%3D%222%22%20height%3D%221%22/%3E%3Crect%20x%3D%2216%22%20y%3D%226%22%20width%3D%222%22%20height%3D%221%22/%3E%3Crect%20x%3D%2221%22%20y%3D%226%22%20width%3D%222%22%20height%3D%221%22/%3E%3Crect%20x%3D%2226%22%20y%3D%220%22%20width%3D%224%22%20height%3D%221%22/%3E%3Crect%20x%3D%2225%22%20y%3D%221%22%20width%3D%222%22%20height%3D%221%22/%3E%3Crect%20x%3D%2229%22%20y%3D%221%22%20width%3D%222%22%20height%3D%221%22/%3E%3Crect%20x%3D%2225%22%20y%3D%222%22%20width%3D%222%22%20height%3D%221%22/%3E%3Crect%20x%3D%2229%22%20y%3D%222%22%20width%3D%222%22%20height%3D%221%22/%3E%3Crect%20x%3D%2225%22%20y%3D%223%22%20width%3D%222%22%20height%3D%221%22/%3E%3Crect%20x%3D%2229%22%20y%3D%223%22%20width%3D%222%22%20height%3D%221%22/%3E%3Crect%20x%3D%2225%22%20y%3D%224%22%20width%3D%222%22%20height%3D%221%22/%3E%3Crect%20x%3D%2229%22%20y%3D%224%22%20width%3D%222%22%20height%3D%221%22/%3E%3Crect%20x%3D%2225%22%20y%3D%225%22%20width%3D%222%22%20height%3D%221%22/%3E%3Crect%20x%3D%2229%22%20y%3D%225%22%20width%3D%222%22%20height%3D%221%22/%3E%3Crect%20x%3D%2226%22%20y%3D%226%22%20width%3D%224%22%20height%3D%221%22/%3E%3Crect%20x%3D%2235%22%20y%3D%220%22%20width%3D%222%22%20height%3D%221%22/%3E%3Crect%20x%3D%2234%22%20y%3D%221%22%20width%3D%224%22%20height%3D%221%22/%3E%3Crect%20x%3D%2233%22%20y%3D%222%22%20width%3D%222%22%20height%3D%221%22/%3E%3Crect%20x%3D%2237%22%20y%3D%222%22%20width%3D%222%22%20height%3D%221%22/%3E%3Crect%20x%3D%2233%22%20y%3D%223%22%20width%3D%222%22%20height%3D%221%22/%3E%3Crect%20x%3D%2237%22%20y%3D%223%22%20width%3D%222%22%20height%3D%221%22/%3E%3Crect%20x%3D%2233%22%20y%3D%224%22%20width%3D%226%22%20height%3D%221%22/%3E%3Crect%20x%3D%2233%22%20y%3D%225%22%20width%3D%222%22%20height%3D%221%22/%3E%3Crect%20x%3D%2237%22%20y%3D%225%22%20width%3D%222%22%20height%3D%221%22/%3E%3Crect%20x%3D%2233%22%20y%3D%226%22%20width%3D%222%22%20height%3D%221%22/%3E%3Crect%20x%3D%2237%22%20y%3D%226%22%20width%3D%222%22%20height%3D%221%22/%3E%3Crect%20x%3D%2241%22%20y%3D%220%22%20width%3D%225%22%20height%3D%221%22/%3E%3Crect%20x%3D%2241%22%20y%3D%221%22%20width%3D%222%22%20height%3D%221%22/%3E%3Crect%20x%3D%2245%22%20y%3D%221%22%20width%3D%222%22%20height%3D%221%22/%3E%3Crect%20x%3D%2241%22%20y%3D%222%22%20width%3D%222%22%20height%3D%221%22/%3E%3Crect%20x%3D%2245%22%20y%3D%222%22%20width%3D%222%22%20height%3D%221%22/%3E%3Crect%20x%3D%2241%22%20y%3D%223%22%20width%3D%225%22%20height%3D%221%22/%3E%3Crect%20x%3D%2241%22%20y%3D%224%22%20width%3D%222%22%20height%3D%221%22/%3E%3Crect%20x%3D%2244%22%20y%3D%224%22%20width%3D%222%22%20height%3D%221%22/%3E%3Crect%20x%3D%2241%22%20y%3D%225%22%20width%3D%222%22%20height%3D%221%22/%3E%3Crect%20x%3D%2245%22%20y%3D%225%22%20width%3D%222%22%20height%3D%221%22/%3E%3Crect%20x%3D%2241%22%20y%3D%226%22%20width%3D%222%22%20height%3D%221%22/%3E%3Crect%20x%3D%2245%22%20y%3D%226%22%20width%3D%222%22%20height%3D%221%22/%3E%3Crect%20x%3D%2250%22%20y%3D%220%22%20width%3D%224%22%20height%3D%221%22/%3E%3Crect%20x%3D%2249%22%20y%3D%221%22%20width%3D%222%22%20height%3D%221%22/%3E%3Crect%20x%3D%2253%22%20y%3D%221%22%20width%3D%222%22%20height%3D%221%22/%3E%3Crect%20x%3D%2249%22%20y%3D%222%22%20width%3D%222%22%20height%3D%221%22/%3E%3Crect%20x%3D%2249%22%20y%3D%223%22%20width%3D%222%22%20height%3D%221%22/%3E%3Crect%20x%3D%2249%22%20y%3D%224%22%20width%3D%222%22%20height%3D%221%22/%3E%3Crect%20x%3D%2249%22%20y%3D%225%22%20width%3D%222%22%20height%3D%221%22/%3E%3Crect%20x%3D%2253%22%20y%3D%225%22%20width%3D%222%22%20height%3D%221%22/%3E%3Crect%20x%3D%2250%22%20y%3D%226%22%20width%3D%224%22%20height%3D%221%22/%3E%3C/g%3E%3C/svg%3E">
+<style>
+  :root {
+    --bg: #07040f; --panel: #110a22; --panel2: #1a1033; --text: #e8e6ff; --dim: #9a94c4; --faint: #4a4270;
+    --line: #2a2050; --accent: #ff4fd8; --accent-text: #07040f; --warn: #ff6b60; --ok: #7dff9b;
+    --beat: #170e30; --bar: #1c1238; --cur: #7ff8ff; --curcell: #2b1850; --play: #3a2a10; --note: #e8e6ff;
+    --inst: #7ff8ff; --vol: #7dff9b; --fx: #ffb347; --raw: #ff4fd8;
+    --mono: ui-monospace, "SF Mono", SFMono-Regular, Menlo, monospace;
+  }
+  @media (prefers-color-scheme: light) {
+    :root:not([data-theme="dark"]) {
+      --bg: #f3f0fb; --panel: #ffffff; --panel2: #f8f6fd; --text: #150f2a; --dim: #5e5680; --faint: #aaa3c6;
+      --line: #e2ddf0; --accent: #c0279f; --accent-text: #fff; --warn: #b4251d; --ok: #1d8a4a;
+      --beat: #f6f3fc; --bar: #ece6f8; --cur: #c0279f; --curcell: #fadcf3; --play: #fff0d6; --note: #150f2a;
+      --inst: #0a7f8c; --vol: #2f7d3a; --fx: #b25d00; --raw: #b0258f;
+    }
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 14px/1.4 ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+         display: flex; flex-direction: column; }
+  header { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 8px 12px; background: var(--panel); border-bottom: 1px solid var(--line); }
+  header h1 { display: flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 600; margin: 0 8px 0 0; letter-spacing: .08em; text-transform: uppercase; color: var(--dim); }
+  header h1 svg { height: 18px; width: auto; display: block; }
+  @media (prefers-color-scheme: light) { :root:not([data-theme="dark"]) header h1 svg { filter: drop-shadow(0 0 1px #150f2a) drop-shadow(0 0 1px #150f2a); } }
+  .sep { width: 1px; height: 22px; background: var(--line); margin: 0 4px; }
+  button, select, input, textarea { font: inherit; color: var(--text); background: var(--panel2); border: 1px solid var(--line); border-radius: 6px; }
+  button { padding: 4px 10px; cursor: pointer; }
+  button:hover:not(:disabled) { border-color: var(--accent); }
+  button:disabled { opacity: .45; cursor: default; }
+  button.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-text); }
+  input, select, textarea { padding: 3px 6px; }
+  input:focus, select:focus, textarea:focus { outline: none; border-color: var(--cur); }
+  input[type=number] { width: 64px; font-family: var(--mono); }
+  textarea { resize: vertical; min-height: 44px; }
+  label.inline { display: inline-flex; gap: 6px; align-items: center; color: var(--dim); font-size: 13px; }
+  .main { flex: 1; display: grid; grid-template-columns: 250px minmax(0, 1fr) 290px; min-height: 0; }
+  @media (max-width: 1100px) { .main { grid-template-columns: 220px minmax(0, 1fr); } .right { grid-column: 1 / -1; } }
+  @media (max-width: 720px) { .main { grid-template-columns: minmax(0, 1fr); } }
+  aside, section { min-height: 0; overflow-y: auto; overflow-x: hidden; padding: 10px 12px; }
+  aside { background: var(--panel); }
+  .left { border-right: 1px solid var(--line); }
+  .right { border-left: 1px solid var(--line); }
+  h2 { font-size: 12px; text-transform: uppercase; letter-spacing: .08em; color: var(--dim); margin: 14px 0 6px; }
+  h2:first-child { margin-top: 0; }
+  .form { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 4px 8px; align-items: center; font-size: 13px; }
+  .form label { color: var(--dim); }
+  .form input, .form select, .form textarea { width: 100%; }
+  .form input[type=checkbox], .form .pair input[type=checkbox] { width: auto; }
+  .form .pair { display: flex; gap: 4px; align-items: center; color: var(--dim); }
+  .form .pair input { width: 64px; }
+  .row { display: flex; flex-wrap: wrap; gap: 4px; margin: 6px 0; align-items: center; }
+  .row button { padding: 3px 8px; font-size: 13px; }
+  .row.end { justify-content: flex-end; margin-top: 12px; }
+  .list { list-style: none; margin: 0; padding: 0; max-height: 170px; overflow: auto; border: 1px solid var(--line); border-radius: 6px; background: var(--panel2);
+          font: 12.5px/1.6 var(--mono); }
+  .list li { padding: 1px 8px; cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .list li:hover { background: var(--beat); }
+  .list li.sel { background: var(--curcell); }
+  .list li.on { box-shadow: inset 3px 0 0 var(--accent); }
+  .list li .n { color: var(--faint); }
+  .list li .meta { color: var(--dim); }
+  .list li .chips { display: inline-flex; vertical-align: -1px; margin-right: 6px; border: 1px solid var(--line); }
+  .list li .chips i { display: block; width: 6px; height: 10px; }
+  .list .none { color: var(--faint); cursor: default; }
+  .center { display: flex; flex-direction: column; gap: 6px; overflow: hidden; }
+  .toolbar { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
+  .toolbar button { padding: 2px 7px; font-size: 13px; min-width: 30px; }
+  .toolbar button.sel { background: var(--accent); border-color: var(--accent); color: var(--accent-text); }
+  .toolbar button .k { font: 10.5px var(--mono); opacity: .7; margin-left: 3px; }
+  .toolbar .mono, .mono { font-family: var(--mono); font-size: 12.5px; color: var(--dim); }
+  #stage { position: relative; flex: 1; min-height: 220px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); overflow: hidden; }
+  #stage:focus-within, #stage.focus { border-color: var(--cur); }
+  #scroller { position: absolute; inset: 0; overflow: auto; outline: none; touch-action: none; }
+  #spacer { width: 1px; height: 1px; }
+  #view { position: absolute; left: 0; top: 0; pointer-events: none; }
+  #strip { height: 168px; overflow: auto; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); padding: 6px 8px; }
+  .thumbs { display: flex; gap: 6px; flex-wrap: wrap; }
+  .thumb { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 3px; border: 1px solid var(--line); border-radius: 6px; cursor: pointer;
+           background: var(--panel2); font: 11px var(--mono); color: var(--dim); }
+  .thumb.sel { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent) inset; color: var(--text); }
+  canvas.px { image-rendering: pixelated; image-rendering: crisp-edges; display: block;
+              background: repeating-conic-gradient(var(--panel) 0 25%, var(--panel2) 0 50%) 0 0 / 8px 8px; }
+  .thumb canvas.px { width: 48px; height: 48px; object-fit: contain; }
+  .anim-ed { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 12px; align-items: start; }
+  .entries { font-size: 13px; }
+  .entry { display: flex; gap: 6px; align-items: center; padding: 2px 4px; border-radius: 6px; cursor: pointer; }
+  .entry.sel { background: var(--curcell); }
+  .entry .n { font: 12px var(--mono); color: var(--faint); width: 26px; }
+  .entry .ms { font: 12px var(--mono); color: var(--dim); }
+  .entry select { max-width: 120px; }
+  .preview { display: flex; flex-direction: column; gap: 4px; align-items: center; }
+  .preview .mono { min-width: 160px; text-align: center; }
+  #pal { display: block; cursor: crosshair; border: 1px solid var(--line); border-radius: 4px; touch-action: none; }
+  .slots { display: flex; gap: 6px; align-items: center; margin: 6px 0; }
+  .slot { width: 46px; height: 32px; padding: 0; border-radius: 6px; position: relative;
+          background: repeating-conic-gradient(var(--panel) 0 25%, var(--panel2) 0 50%) 0 0 / 8px 8px; }
+  .slot i { position: absolute; inset: 3px; border-radius: 3px; }
+  .slot.sel { border-color: var(--cur); box-shadow: 0 0 0 1px var(--cur); }
+  .slotinfo { font: 12px/1.35 var(--mono); color: var(--dim); }
+  .coled { display: grid; grid-template-columns: repeat(4, auto); gap: 4px 6px; align-items: center; font: 12px var(--mono); color: var(--dim); margin: 6px 0; }
+  .coled input[type=number] { width: 52px; }
+  .coled input.hex { width: 84px; font-family: var(--mono); grid-column: span 2; }
+  .coled input[type=color] { width: 52px; height: 26px; padding: 1px; grid-column: span 2; }
+  .used { display: flex; flex-wrap: wrap; gap: 3px; margin: 4px 0; }
+  .used button { width: 18px; height: 18px; padding: 0; border-radius: 3px; }
+  .help { font-size: 12.5px; color: var(--dim); line-height: 1.5; }
+  .help a { color: var(--inst); }
+  .help code, .help kbd { font: 12px var(--mono); color: var(--text); }
+  .note { font-size: 12px; color: var(--fx); }
+  .tabs { display: flex; flex-wrap: wrap; gap: 4px; margin: 6px 0; }
+  .tabs button { padding: 2px 8px; font-size: 12.5px; white-space: nowrap; }
+  .tabs button.sel { background: var(--accent); border-color: var(--accent); color: var(--accent-text); }
+  dialog { background: var(--panel); color: var(--text); border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px;
+           width: min(760px, calc(100vw - 32px)); max-height: calc(100vh - 48px); }
+  dialog::backdrop { background: rgba(0, 0, 0, .45); }
+  dialog h3 { margin: 0 0 4px; font-size: 15px; }
+  dialog .sub { color: var(--dim); font-size: 12.5px; margin: 0 0 10px; }
+  dialog.small { width: min(480px, calc(100vw - 32px)); }
+  dialog .opts { display: flex; flex-direction: column; gap: 4px; margin: 8px 0; }
+  #import .imgrow { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 14px; align-items: start; }
+  #i-prev { max-width: 200px; max-height: 160px; }
+  .xlist { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 8px 12px; align-items: center; }
+  .xlist .help { margin: 0; }
+  #help { width: min(900px, calc(100vw - 32px)); }
+  #help .x { position: sticky; top: 0; float: right; margin: -4px -6px 0 8px; width: 30px; height: 30px; padding: 0;
+             font-size: 18px; line-height: 1; border-radius: 50%; background: var(--panel2); z-index: 1; }
+  #help .x:hover { border-color: var(--accent); color: var(--accent); }
+  #help .body { font-size: 13.5px; line-height: 1.55; }
+  #help .body h4 { margin: 14px 0 4px; font-size: 13.5px; }
+  #help .body p { margin: 4px 0 8px; }
+  #help dl { display: grid; grid-template-columns: 170px minmax(0, 1fr); gap: 3px 12px; margin: 4px 0 10px; }
+  #help dt { font: 12.5px/1.55 var(--mono); color: var(--inst); }
+  #help dd { margin: 0; color: var(--text); }
+  #help code, #help kbd { font: 12.5px var(--mono); }
+  footer { display: flex; gap: 12px; padding: 5px 12px; font-size: 13px; color: var(--dim); background: var(--panel); border-top: 1px solid var(--line); min-height: 28px; }
+  footer #status { flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  footer.error #status { color: var(--warn); }
+  footer #pos { font: 12.5px var(--mono); color: var(--inst); white-space: nowrap; }
+  .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+</style>
+</head>
+<body>
+<header>
+  <h1><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 56 8" shape-rendering="crispEdges" role="img" aria-label="Minoarc">
+<defs><linearGradient id="minoarc-logo" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="0" y2="8"><stop offset="0" stop-color="#7ff8ff"/><stop offset=".5" stop-color="#ffffff"/><stop offset=".52" stop-color="#ff4fd8"/><stop offset="1" stop-color="#ffb347"/></linearGradient></defs>
+<g fill="url(#minoarc-logo)"><rect x="0" y="0" width="2" height="1"/><rect x="5" y="0" width="2" height="1"/><rect x="0" y="1" width="3" height="1"/><rect x="4" y="1" width="3" height="1"/><rect x="0" y="2" width="7" height="1"/><rect x="0" y="3" width="2" height="1"/><rect x="3" y="3" width="1" height="1"/><rect x="5" y="3" width="2" height="1"/><rect x="0" y="4" width="2" height="1"/><rect x="5" y="4" width="2" height="1"/><rect x="0" y="5" width="2" height="1"/><rect x="5" y="5" width="2" height="1"/><rect x="0" y="6" width="2" height="1"/><rect x="5" y="6" width="2" height="1"/><rect x="9" y="0" width="6" height="1"/><rect x="11" y="1" width="2" height="1"/><rect x="11" y="2" width="2" height="1"/><rect x="11" y="3" width="2" height="1"/><rect x="11" y="4" width="2" height="1"/><rect x="11" y="5" width="2" height="1"/><rect x="9" y="6" width="6" height="1"/><rect x="16" y="0" width="2" height="1"/><rect x="21" y="0" width="2" height="1"/><rect x="16" y="1" width="3" height="1"/><rect x="21" y="1" width="2" height="1"/><rect x="16" y="2" width="4" height="1"/><rect x="21" y="2" width="2" height="1"/><rect x="16" y="3" width="2" height="1"/><rect x="19" y="3" width="4" height="1"/><rect x="16" y="4" width="2" height="1"/><rect x="20" y="4" width="3" height="1"/><rect x="16" y="5" width="2" height="1"/><rect x="21" y="5" width="2" height="1"/><rect x="16" y="6" width="2" height="1"/><rect x="21" y="6" width="2" height="1"/><rect x="26" y="0" width="4" height="1"/><rect x="25" y="1" width="2" height="1"/><rect x="29" y="1" width="2" height="1"/><rect x="25" y="2" width="2" height="1"/><rect x="29" y="2" width="2" height="1"/><rect x="25" y="3" width="2" height="1"/><rect x="29" y="3" width="2" height="1"/><rect x="25" y="4" width="2" height="1"/><rect x="29" y="4" width="2" height="1"/><rect x="25" y="5" width="2" height="1"/><rect x="29" y="5" width="2" height="1"/><rect x="26" y="6" width="4" height="1"/><rect x="35" y="0" width="2" height="1"/><rect x="34" y="1" width="4" height="1"/><rect x="33" y="2" width="2" height="1"/><rect x="37" y="2" width="2" height="1"/><rect x="33" y="3" width="2" height="1"/><rect x="37" y="3" width="2" height="1"/><rect x="33" y="4" width="6" height="1"/><rect x="33" y="5" width="2" height="1"/><rect x="37" y="5" width="2" height="1"/><rect x="33" y="6" width="2" height="1"/><rect x="37" y="6" width="2" height="1"/><rect x="41" y="0" width="5" height="1"/><rect x="41" y="1" width="2" height="1"/><rect x="45" y="1" width="2" height="1"/><rect x="41" y="2" width="2" height="1"/><rect x="45" y="2" width="2" height="1"/><rect x="41" y="3" width="5" height="1"/><rect x="41" y="4" width="2" height="1"/><rect x="44" y="4" width="2" height="1"/><rect x="41" y="5" width="2" height="1"/><rect x="45" y="5" width="2" height="1"/><rect x="41" y="6" width="2" height="1"/><rect x="45" y="6" width="2" height="1"/><rect x="50" y="0" width="4" height="1"/><rect x="49" y="1" width="2" height="1"/><rect x="53" y="1" width="2" height="1"/><rect x="49" y="2" width="2" height="1"/><rect x="49" y="3" width="2" height="1"/><rect x="49" y="4" width="2" height="1"/><rect x="49" y="5" width="2" height="1"/><rect x="53" y="5" width="2" height="1"/><rect x="50" y="6" width="4" height="1"/></g></svg><span>Studio</span></h1>
+  <button id="new">New</button>
+  <button id="open" title="Ctrl/Cmd+O: a .rgfx file, or a PNG to import">Open…</button>
+  <input type="file" id="file" accept=".rgfx,.png,image/png" class="sr">
+  <button id="save" title="Ctrl/Cmd+S">Save</button>
+  <button id="saveas" title="Ctrl/Cmd+Shift+S">Save as…</button>
+  <span class="sep"></span>
+  <button id="importbtn" title="A PNG into this tile set or sprite, or a new one">Import PNG…</button>
+  <input type="file" id="pngfile" accept=".png,image/png" class="sr">
+  <button id="exportbtn" title="PNG sheets and raw data">Export…</button>
+  <span class="sep"></span>
+  <button id="undo" title="Ctrl/Cmd+Z">↶ Undo</button>
+  <button id="redo" title="Ctrl/Cmd+Shift+Z or Ctrl+Y">↷ Redo</button>
+  <span class="sep"></span>
+  <button id="helpbtn" title="F1">? Help</button>
+</header>
+
+<div class="main">
+  <aside class="left">
+    <h2>Project</h2>
+    <div class="form">
+      <label for="m-name">Name</label><input id="m-name" maxlength="64">
+      <label for="m-auth">Author</label><input id="m-auth">
+      <label for="m-licn">Licence</label><input id="m-licn" placeholder="CC BY 4.0">
+      <label for="m-date">Date</label><input id="m-date" placeholder="YYYY-MM-DD">
+      <label for="m-tver">Version</label><input id="m-tver" maxlength="32" placeholder="1.0">
+      <label for="m-desc">Notes</label><textarea id="m-desc" rows="2"></textarea>
+    </div>
+    <h2>Palette banks</h2>
+    <ul class="list" id="l-bank"></ul>
+    <div class="row" data-list="bank">
+      <button data-act="add">Add</button><button data-act="dup">Duplicate</button><button data-act="del">Delete</button>
+      <label class="inline" title="The number of the first bank the file holds; the rest follow it">first <input type="number" id="pal-first" min="0" max="15"></label>
+    </div>
+    <h2>Tile sets</h2>
+    <ul class="list" id="l-tileset"></ul>
+    <div class="row" data-list="tileset">
+      <button data-act="add">Add</button><button data-act="dup">Duplicate</button><button data-act="del">Delete</button>
+      <button data-act="up" title="Move up">↑</button><button data-act="down" title="Move down">↓</button>
+    </div>
+    <h2>Sprites</h2>
+    <ul class="list" id="l-sprite"></ul>
+    <div class="row" data-list="sprite">
+      <button data-act="add">Add</button><button data-act="dup">Duplicate</button><button data-act="del">Delete</button>
+      <button data-act="up" title="Move up (animations follow)">↑</button><button data-act="down" title="Move down (animations follow)">↓</button>
+    </div>
+    <h2>Animations</h2>
+    <ul class="list" id="l-anim"></ul>
+    <div class="row" data-list="anim">
+      <button data-act="add">Add</button><button data-act="dup">Duplicate</button><button data-act="del">Delete</button>
+      <button data-act="up" title="Move up">↑</button><button data-act="down" title="Move down">↓</button>
+    </div>
+  </aside>
+
+  <section class="center">
+    <div class="toolbar" id="tools"></div>
+    <div class="toolbar">
+      <button id="t-filled" title="F: rectangles and ellipses filled or outlined">▭ outline</button>
+      <span class="sep"></span>
+      <button data-x="flipH" title="Shift+H: the selection, or this tile or frame">⇋ Flip H</button>
+      <button data-x="flipV" title="Shift+V">⇵ Flip V</button>
+      <button data-x="rotate" title="Shift+R: a quarter turn clockwise">↻ 90°</button>
+      <button data-x="left" title="Shift+←: one pixel, wrapping round">←</button>
+      <button data-x="right" title="Shift+→">→</button>
+      <button data-x="up" title="Shift+↑">↑</button>
+      <button data-x="down" title="Shift+↓">↓</button>
+      <span class="sep"></span>
+      <button id="z-out" title="−">−</button><span class="mono" id="z-val"></span><button id="z-in" title="+">+</button>
+      <button id="z-fit" title="0">Fit</button>
+      <span class="sep"></span>
+      <label class="inline"><input type="checkbox" id="g-pix"> pixels</label>
+      <label class="inline"><input type="checkbox" id="g-tile"> tiles</label>
+      <label class="inline" title="N: the previous frame faintly under this one"><input type="checkbox" id="g-onion"> onion</label>
+    </div>
+    <div id="stage"><div id="scroller" tabindex="0"><div id="spacer"></div></div><canvas id="view"></canvas></div>
+    <div id="strip"></div>
+  </section>
+
+  <aside class="right">
+    <h2 id="p-title">Sprite</h2>
+    <div id="props"></div>
+    <h2>Colours</h2>
+    <div class="slots">
+      <button class="slot" id="slot0" title="Primary colour: left mouse button"><i></i></button>
+      <button class="slot" id="slot1" title="Secondary colour: right mouse button"><i></i></button>
+      <button id="swap" title="X: swap them">⇄</button>
+      <div class="slotinfo" id="slotinfo"></div>
+    </div>
+    <div id="direct"></div>
+    <div class="row"><label class="inline">Bank <select id="bank-view"></select></label></div>
+    <div class="note" id="bank-note"></div>
+    <canvas id="pal" width="241" height="241"></canvas>
+    <div id="paled"></div>
+    <p class="help">Left click a colour for the primary, right click for the secondary. Tools and keys: <kbd>F1</kbd> or <b>? Help</b>.</p>
+  </aside>
+</div>
+<footer id="foot"><span id="status">Ready.</span><span id="pos"></span></footer>
+
+<dialog id="ask" class="small">
+  <h3 id="a-title"></h3>
+  <p class="sub" id="a-text"></p>
+  <label class="inline" id="a-checkrow"><input type="checkbox" id="a-check"> <span id="a-checktext"></span></label>
+  <div class="row end">
+    <button type="button" id="a-cancel">Cancel</button>
+    <button type="button" id="a-ok" class="primary">OK</button>
+  </div>
+</dialog>
+
+<dialog id="import">
+  <h3>Import a picture</h3>
+  <p class="sub" id="i-what"></p>
+  <div class="imgrow">
+    <canvas id="i-prev" class="px"></canvas>
+    <div>
+      <div class="form">
+        <label for="i-target">Into</label><select id="i-target"></select>
+        <label for="i-size">Tiles</label><select id="i-size"><option value="8">8 × 8</option><option value="16">16 × 16</option></select>
+        <label for="i-fw">Frames</label><span class="pair"><input type="number" id="i-fw" min="1" max="256"> × <input type="number" id="i-fh" min="1" max="256"></span>
+        <label for="i-format">Format</label><select id="i-format"><option value="2">INDEXED8</option><option value="0">RGB565</option><option value="1">ARGB8888</option></select>
+        <label for="i-colours">Colours</label><select id="i-colours"></select>
+      </div>
+      <div class="opts">
+        <label class="inline"><input type="checkbox" id="i-dither"> dither (Floyd-Steinberg) when colours are matched to a bank</label>
+        <label class="inline"><input type="checkbox" id="i-skip"> leave out empty tiles</label>
+        <label class="inline"><input type="checkbox" id="i-dedupe"> leave out duplicate tiles</label>
+      </div>
+    </div>
+  </div>
+  <p class="note" id="i-note"></p>
+  <div class="row end">
+    <button type="button" id="i-cancel">Cancel</button>
+    <button type="button" id="i-ok" class="primary">Import</button>
+  </div>
+</dialog>
+
+<dialog id="export" class="small">
+  <h3>Export</h3>
+  <p class="sub" id="x-what"></p>
+  <div class="xlist">
+    <button type="button" id="x-sheet">Sheet PNG</button><p class="help" id="x-sheet-t"></p>
+    <button type="button" id="x-frame">Frame PNG</button><p class="help">This frame alone.</p>
+    <button type="button" id="x-raw">Raw .bin</button><p class="help" id="x-raw-t"></p>
+    <button type="button" id="x-pal">Palettes .bin</button><p class="help">The banks as the video driver's palette memory holds them: 256 little-endian 0xAARRGGBB colours a bank, from the first bank on.</p>
+  </div>
+  <div class="row end"><button type="button" id="x-close" class="primary">Close</button></div>
+</dialog>
+
+<dialog id="help">
+  <button type="button" class="x" id="h-x" title="Close (Escape)" aria-label="Close">×</button>
+  <h3>Help</h3>
+  <div class="tabs" id="h-tabs"></div>
+  <div class="body" id="h-body"></div>
+  <div class="row end">
+    <button type="button" id="h-close" class="primary">Close</button>
+  </div>
+</dialog>
+
+<script>
+/*STUDIO_JS*/
+</script>
+<script>
+/*APP_JS*/
+</script>
+</body>
+</html>
