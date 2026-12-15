@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-// Between pictures (PNG) and a project's assets: a picture cut into a tile
+// Between pictures (PNG) and a graphics file's assets: a picture cut into a tile
 // set or a sprite's frames, in any pixel format (INDEXED8 quantised to a
 // bank), an asset's format changed, and tile and sprite sheets as PNG.
 

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
-// Tests for the studio's API (src/api.js) and its WebMCP registration
-// (src/webmcp.js), run by `npm test`, with Node, on a project in memory:
+// Tests for the editor's API (src/api.js) and its WebMCP registration
+// (src/webmcp.js), run by `npm test`, with Node, on a graphics file in memory:
 //   1. the tool table: names, titles, descriptions, schemas;
 //   2. input checks: required fields, types, ranges, choices, unknown fields;
 //   3. every tool at least once, with what it should do and bad input refused;
@@ -66,7 +66,7 @@ const b64 = (bytes) => Buffer.from(bytes).toString('base64');
     for (const [k, s] of Object.entries(t.inputSchema.properties)) check(typeof s.description === 'string' && s.description.length > 3, `${t.name}.${k}: described`);
   }
   const { m } = fresh();
-  check(m.version === S.API_VERSION && m.app === 'studio', 'version and app');
+  check(m.version === S.API_VERSION && m.app === 'sprites', 'version and app');
   check(m.tools.length === S.API_TOOLS.filter((t) => !t.page && !t.files).length, 'without the page or files, their tools are left out');
   check(!m.tools.find((t) => t.name === 'exportPng').inputSchema.properties.path && !JSON.stringify(m.tools).includes('fileOnly'), 'without files, no path fields');
   check(m.tools.every((t) => typeof m[t.name] === 'function' && same(Object.keys(t), ['name', 'title', 'description', 'inputSchema', 'readOnly'])), 'one method a tool; tools list name, title, description, schema, readOnly');
@@ -74,7 +74,7 @@ const b64 = (bytes) => Buffer.from(bytes).toString('base64');
   check(withPage.tools.length === S.API_TOOLS.filter((t) => !t.files).length, 'with the page, every tool but the file tools');
   check(same(await withPage.setTool({ tool: 'line' }), { tool: 'x' }), 'a page tool runs what the page gives');
   await refuses(withPage.setTool({ tool: 'brush' }), ['input.tool', '"pencil"'], 'page tools have their input checked too');
-  await refuses(m.call('noSuchTool', {}), ['There is no tool "noSuchTool"', 'getProject'], 'an unknown tool');
+  await refuses(m.call('noSuchTool', {}), ['There is no tool "noSuchTool"', 'getGraphics'], 'an unknown tool');
 }
 
 // ---------------------------------------------------------------- 2. input checks
@@ -101,34 +101,34 @@ const b64 = (bytes) => Buffer.from(bytes).toString('base64');
   const add = S.checkInput(S.API_TOOLS.find((t) => t.name === 'addSprite').inputSchema, {});
   check(add.width === 16 && add.height === 16 && add.format === 'INDEXED8' && add.frames === 1, 'defaults are filled in');
   const { m } = fresh();
-  await refuses(m.call('getProject', 'all'), ['input must be an object'], 'input that is not an object');
-  check(same(await m.call('getProject'), await m.getProject({})), 'no input is {}');
+  await refuses(m.call('getGraphics', 'all'), ['input must be an object'], 'input that is not an object');
+  check(same(await m.call('getGraphics'), await m.getGraphics({})), 'no input is {}');
 }
 
 // ---------------------------------------------------------------- 3. every tool
 
-// The project and its details.
+// The graphics file and its details.
 {
   const { host, m: m0 } = fresh(), m = track(m0);
-  const p0 = await m.getProject({});
-  check(p0.name === 'Untitled' && p0.firstBank === 0 && same(p0.banks, [{ bank: 0, usedBy: 2 }]), 'getProject: a new project');
-  check(same(p0.tileSets, [{ index: 0, name: 'tiles', format: 'INDEXED8', tileSize: 8, bank: 0, tiles: 16 }]), 'getProject: its tile set');
-  check(same(p0.sprites, [{ index: 0, name: 'sprite', format: 'INDEXED8', width: 16, height: 16, bank: 0, frames: 1, originX: 0, originY: 0 }]), 'getProject: its sprite');
-  check(same(p0.selection, { kind: 'sprite', index: 0, frame: 0, tile: 1, entry: 0, bank: 0 }), 'getProject: the selection');
-  const info = await m.setProjectInfo({ name: 'Hero graphics', author: 'Someone', description: 'A test', licence: 'CC-BY-4.0', version: '1.2', date: '2026-12-15' });
-  check(info.name === 'Hero graphics' && info.author === 'Someone' && info.licence === 'CC-BY-4.0' && info.version === '1.2' && info.date === '2026-12-15', 'setProjectInfo sets every field');
-  await m.setProjectInfo({ date: '' });
-  check((await m.getProject()).date === '' && host.project().date === null, 'setProjectInfo: "" clears the date');
-  await refuses(m.setProjectInfo({ date: '15.12.2026' }), ['date', 'YYYY-MM-DD'], 'setProjectInfo: a bad date');
-  await refuses(m.setProjectInfo({ name: 'é'.repeat(33) }), ['name is 66 bytes', '64 at most'], 'setProjectInfo: a name too long in bytes');
-  await refuses(m.setProjectInfo({ name: '' }), ['name must not be empty'], 'setProjectInfo: an empty name');
+  const p0 = await m.getGraphics({});
+  check(p0.name === 'Untitled' && p0.firstBank === 0 && same(p0.banks, [{ bank: 0, usedBy: 2 }]), 'getGraphics: a new graphics file');
+  check(same(p0.tileSets, [{ index: 0, name: 'tiles', format: 'INDEXED8', tileSize: 8, bank: 0, tiles: 16 }]), 'getGraphics: its tile set');
+  check(same(p0.sprites, [{ index: 0, name: 'sprite', format: 'INDEXED8', width: 16, height: 16, bank: 0, frames: 1, originX: 0, originY: 0 }]), 'getGraphics: its sprite');
+  check(same(p0.selection, { kind: 'sprite', index: 0, frame: 0, tile: 1, entry: 0, bank: 0 }), 'getGraphics: the selection');
+  const info = await m.setGraphicsInfo({ name: 'Hero graphics', author: 'Someone', description: 'A test', licence: 'CC-BY-4.0', version: '1.2', date: '2026-12-15' });
+  check(info.name === 'Hero graphics' && info.author === 'Someone' && info.licence === 'CC-BY-4.0' && info.version === '1.2' && info.date === '2026-12-15', 'setGraphicsInfo sets every field');
+  await m.setGraphicsInfo({ date: '' });
+  check((await m.getGraphics()).date === '' && host.graphics().date === null, 'setGraphicsInfo: "" clears the date');
+  await refuses(m.setGraphicsInfo({ date: '15.12.2026' }), ['date', 'YYYY-MM-DD'], 'setGraphicsInfo: a bad date');
+  await refuses(m.setGraphicsInfo({ name: 'é'.repeat(33) }), ['name is 66 bytes', '64 at most'], 'setGraphicsInfo: a name too long in bytes');
+  await refuses(m.setGraphicsInfo({ name: '' }), ['name must not be empty'], 'setGraphicsInfo: an empty name');
   await m.undo({}); await m.undo({});
-  check(host.project().name === 'Untitled', 'undo takes setProjectInfo back');
+  check(host.graphics().name === 'Untitled', 'undo takes setGraphicsInfo back');
   await m.addSprite({});
-  const np = await m.newProject({});
-  check(np.sprites.length === 1 && np.name === 'Untitled', 'newProject');
+  const np = await m.newGraphics({});
+  check(np.sprites.length === 1 && np.name === 'Untitled', 'newGraphics');
   await m.undo();
-  check(host.project().sprites.length === 2, 'undo brings the old project back');
+  check(host.graphics().sprites.length === 2, 'undo brings the old graphics file back');
 
   await m.addTileSet({});
   const s1 = await m.select({ kind: 'sprite', index: 1 });
@@ -145,10 +145,10 @@ const b64 = (bytes) => Buffer.from(bytes).toString('base64');
   const { host, m: m0 } = fresh(), m = track(m0);
   const pal = await m.getPalette({ bank: 0 });
   check(pal.colours.length === 256 && pal.colours[0] === '#00000000' && /^#[0-9a-f]{8}$/.test(pal.colours[17]), 'getPalette: 256 colours as #rrggbbaa');
-  const before = host.project().banks[0];
+  const before = host.graphics().banks[0];
   await m.setColours({ bank: 0, start: 1, colours: ['#112233', '#44556680'] });
   check(same((await m.getPalette({})).colours.slice(1, 3), ['#112233ff', '#44556680']), 'setColours: opaque and with alpha');
-  check(before[1] !== 0xFF112233 && host.project().banks[0] !== before, 'setColours puts a new bank in place (the undo step keeps the old)');
+  check(before[1] !== 0xFF112233 && host.graphics().banks[0] !== before, 'setColours puts a new bank in place (the undo step keeps the old)');
   await refuses(m.setColours({ bank: 0, start: 255, colours: ['#000000', '#000000'] }), ['runs past colour 255'], 'setColours: past 255');
   await refuses(m.setColours({ bank: 0, colours: ['red'] }), ['colours[0]', 'is not a colour'], 'setColours: not a colour');
   await refuses(m.setColours({ bank: 3, colours: ['#000000'] }), ['There is no bank 3', 'banks are 0 to 0'], 'setColours: a missing bank');
@@ -157,11 +157,11 @@ const b64 = (bytes) => Buffer.from(bytes).toString('base64');
   check((await m.addBank({})).bank === 2 && (await m.getPalette({ bank: 2 })).colours[1] === (await m.getPalette({ bank: 0 })).colours[1] === false, 'addBank: the default palette');
   const sp = await m.addSprite({ bank: 2 });
   const del = await m.deleteBank({ bank: 1 });
-  check(del.deleted === 1 && del.banks === 2 && host.project().sprites[sp.index].bank === 1, 'deleteBank: later banks move down with their users');
+  check(del.deleted === 1 && del.banks === 2 && host.graphics().sprites[sp.index].bank === 1, 'deleteBank: later banks move down with their users');
   await m.deleteBank({ bank: 1 });
-  check(host.project().sprites[sp.index].bank === 0, 'deleteBank: its users take the first bank');
+  check(host.graphics().sprites[sp.index].bank === 0, 'deleteBank: its users take the first bank');
   const f = await m.setFirstBank({ first: 4 });
-  check(f.firstBank === 4 && host.project().sprites[0].bank === 4 && host.selection().bank === 4, 'setFirstBank moves the assets and the selection');
+  check(f.firstBank === 4 && host.graphics().sprites[0].bank === 4 && host.selection().bank === 4, 'setFirstBank moves the assets and the selection');
   await refuses(m.setFirstBank({ first: 16 }), ['input.first must be from 0 to 15'], 'setFirstBank: out of range');
   await m.setFirstBank({ first: 15 });
   await refuses(m.addBank({}), ['16 banks (0-15) at most'], 'addBank: no room');
@@ -172,61 +172,61 @@ const b64 = (bytes) => Buffer.from(bytes).toString('base64');
   const { host, m: m0 } = fresh(), m = track(m0);
   const hero = await m.addSprite({ name: 'hero', width: 8, height: 4, frames: 2, originX: 4, originY: 3 });
   check(hero.index === 1 && host.selection().index === 1, 'addSprite selects it');
-  check(same((await m.getProject()).sprites[1], { index: 1, name: 'hero', format: 'INDEXED8', width: 8, height: 4, bank: 0, frames: 2, originX: 4, originY: 3 }), 'addSprite: what was asked');
+  check(same((await m.getGraphics()).sprites[1], { index: 1, name: 'hero', format: 'INDEXED8', width: 8, height: 4, bank: 0, frames: 2, originX: 4, originY: 3 }), 'addSprite: what was asked');
   const argb = await m.addSprite({ format: 'ARGB8888' });
-  check(host.project().sprites[argb.index].format === S.VFMT_ARGB8888 && host.project().sprites[argb.index].name === 'sprite 2', 'addSprite: ARGB8888, numbered name');
+  check(host.graphics().sprites[argb.index].format === S.VFMT_ARGB8888 && host.graphics().sprites[argb.index].name === 'sprite 2', 'addSprite: ARGB8888, numbered name');
   await refuses(m.addSprite({ format: 'ARGB8888', bank: 0 }), ['bank is for INDEXED8'], 'addSprite: a bank for a direct format');
   await refuses(m.addSprite({ name: 'a name far too long' }), ['input.name is 19 characters long; 16 at most'], 'addSprite: a long name');
   await refuses(m.addSprite({ name: 'é'.repeat(9) }), ['longer than 16 bytes of UTF-8'], 'addSprite: a name too long in bytes');
   await refuses(m.addSprite({ bank: 7 }), ['There is no bank 7'], 'addSprite: a missing bank');
   await m.draw({ target: { sprite: 1, frame: 0 }, ops: [{ op: 'pixel', x: 0, y: 0, colour: 20 }] });
   const dup = await m.duplicateSprite({ sprite: 1 });
-  check(dup.name === 'hero copy' && host.project().sprites[dup.index].frames[0][0] === 20, 'duplicateSprite');
+  check(dup.name === 'hero copy' && host.graphics().sprites[dup.index].frames[0][0] === 20, 'duplicateSprite');
   await m.draw({ target: { sprite: dup.index }, ops: [{ op: 'pixel', x: 0, y: 0, colour: 21 }] });
-  check(host.project().sprites[1].frames[0][0] === 20, 'a copy is drawn on without touching the original');
+  check(host.graphics().sprites[1].frames[0][0] === 20, 'a copy is drawn on without touching the original');
   check((await m.renameSprite({ sprite: dup.index, name: 'villain' })).name === 'villain', 'renameSprite');
   await refuses(m.renameSprite({ sprite: 0, name: 'x'.repeat(17) }), ['input.name is 17 characters long'], 'renameSprite: too long');
   await m.addAnimation({ sprite: 1 });
   await m.moveSprite({ sprite: 1, to: 3 });
-  check(host.project().sprites[3].name === 'hero' && host.project().anims[0].sprite === 3, 'moveSprite: the animation follows');
+  check(host.graphics().sprites[3].name === 'hero' && host.graphics().anims[0].sprite === 3, 'moveSprite: the animation follows');
   await refuses(m.moveSprite({ sprite: 1, to: 4 }), ['"to" must be 0 to 3'], 'moveSprite: past the end');
   const ds = await m.deleteSprite({ sprite: 3 });
-  check(ds.deletedAnimations === 1 && host.project().anims.length === 0 && host.project().sprites.length === 3, 'deleteSprite takes its animations');
+  check(ds.deletedAnimations === 1 && host.graphics().anims.length === 0 && host.graphics().sprites.length === 3, 'deleteSprite takes its animations');
   await m.undo();
-  check(host.project().sprites[3].name === 'hero' && host.project().anims.length === 1, 'undo brings the sprite and its animation back');
+  check(host.graphics().sprites[3].name === 'hero' && host.graphics().anims.length === 1, 'undo brings the sprite and its animation back');
 
   // setSprite
   await m.setSprite({ sprite: 3, width: 10, height: 2, originX: -1, originY: 9 });
-  const s = host.project().sprites[3];
+  const s = host.graphics().sprites[3];
   check(s.w === 10 && s.h === 2 && s.ox === -1 && s.oy === 9 && s.frames[0].length === 20 && s.frames[0][0] === 20 && s.frames[0][9] === 0, 'setSprite: size crops and pads, origin');
-  const c20 = host.project().banks[0][20];
+  const c20 = host.graphics().banks[0][20];
   await m.setSprite({ sprite: 3, format: 'ARGB8888' });
-  check(host.project().sprites[3].format === S.VFMT_ARGB8888 && host.project().sprites[3].frames[0][0] === c20, 'setSprite: format converts the colours');
+  check(host.graphics().sprites[3].format === S.VFMT_ARGB8888 && host.graphics().sprites[3].frames[0][0] === c20, 'setSprite: format converts the colours');
   await m.setSprite({ sprite: 3, format: 'INDEXED8' });
-  check(host.project().sprites[3].frames[0][0] === 20, 'setSprite: and back to the same colour numbers');
+  check(host.graphics().sprites[3].frames[0][0] === 20, 'setSprite: and back to the same colour numbers');
   await m.addBank({});
   await m.setColours({ bank: 1, start: 0, colours: Array(256).fill('#808080') });
   await m.setColours({ bank: 1, start: 99, colours: [S.colourHex(c20)] });
   await m.setSprite({ sprite: 3, bank: 1 });
-  check(host.project().sprites[3].bank === 1 && host.project().sprites[3].frames[0][0] === 20, 'setSprite: bank keeps the colour numbers');
+  check(host.graphics().sprites[3].bank === 1 && host.graphics().sprites[3].frames[0][0] === 20, 'setSprite: bank keeps the colour numbers');
   await m.undo();
   await m.setSprite({ sprite: 3, bank: 1, remap: true });
-  check(host.project().sprites[3].frames[0][0] === 99, 'setSprite: bank with remap matches the colours');
-  await refuses(m.setSprite({ sprite: host.project().sprites.findIndex((x) => x.format === S.VFMT_ARGB8888), bank: 1 }), ['bank is for INDEXED8 only'], 'setSprite: a bank for ARGB8888');
+  check(host.graphics().sprites[3].frames[0][0] === 99, 'setSprite: bank with remap matches the colours');
+  await refuses(m.setSprite({ sprite: host.graphics().sprites.findIndex((x) => x.format === S.VFMT_ARGB8888), bank: 1 }), ['bank is for INDEXED8 only'], 'setSprite: a bank for ARGB8888');
   await refuses(m.setSprite({ sprite: 3, width: 0 }), ['input.width must be from 1 to 256'], 'setSprite: width 0');
 
   // frames
   await m.setAnimation({ animation: 0, entries: [{ frame: 0, ticks: 5 }, { frame: 1, ticks: 6 }] });
   const af = await m.addFrame({ sprite: 3, at: 1, copyOf: 0 });
-  check(af.frame === 1 && af.frames === 3 && host.project().sprites[3].frames[1][0] === 99, 'addFrame: a copy, in place');
-  check(same(host.project().anims[0].entries.map((e) => e.frame), [0, 2]), 'addFrame: the animation keeps its pictures');
+  check(af.frame === 1 && af.frames === 3 && host.graphics().sprites[3].frames[1][0] === 99, 'addFrame: a copy, in place');
+  check(same(host.graphics().anims[0].entries.map((e) => e.frame), [0, 2]), 'addFrame: the animation keeps its pictures');
   check((await m.addFrame({ sprite: 3 })).frame === 3, 'addFrame at the end');
   await refuses(m.addFrame({ sprite: 3, copyOf: 9 }), ['no frame 9'], 'addFrame: copy of a missing frame');
   await refuses(m.addFrame({ sprite: 3, at: 9 }), ['at must be 0 to 4'], 'addFrame: past the end');
   await m.moveFrame({ sprite: 3, frame: 2, to: 0 });
-  check(same(host.project().anims[0].entries.map((e) => e.frame), [1, 0]), 'moveFrame: the animation follows');
+  check(same(host.graphics().anims[0].entries.map((e) => e.frame), [1, 0]), 'moveFrame: the animation follows');
   await m.deleteFrame({ sprite: 3, frame: 0 });
-  check(host.project().sprites[3].frames.length === 3 && same(host.project().anims[0].entries.map((e) => e.frame), [0]), 'deleteFrame drops its entries');
+  check(host.graphics().sprites[3].frames.length === 3 && same(host.graphics().anims[0].entries.map((e) => e.frame), [0]), 'deleteFrame drops its entries');
   await refuses(m.deleteFrame({ sprite: 0, frame: 0 }), ['keeps at least one frame'], 'deleteFrame: the last frame');
   await refuses(m.moveFrame({ sprite: 3, frame: 0, to: 3 }), ['to must be 0 to 2'], 'moveFrame: past the end');
 }
@@ -235,32 +235,32 @@ const b64 = (bytes) => Buffer.from(bytes).toString('base64');
 {
   const { host, m: m0 } = fresh(), m = track(m0);
   const t = await m.addTileSet({ name: 'ground', tileSize: 8, tiles: 5 });
-  check(t.index === 1 && host.project().tilesets[1].tiles.length === 5 && host.selection().kind === 'tileSet', 'addTileSet');
+  check(t.index === 1 && host.graphics().tilesets[1].tiles.length === 5 && host.selection().kind === 'tileSet', 'addTileSet');
   await refuses(m.addTileSet({ tileSize: 12 }), ['tileSize must be 8 or 16'], 'addTileSet: tile size 12');
   for (let k = 1; k <= 4; k++) await m.draw({ target: { tileSet: 1, tile: k }, ops: [{ op: 'fillRect', x: 0, y: 0, x2: 7, y2: 7, colour: k * 10 }] });
   await m.setTileSet({ tileSet: 1, tileSize: 16 });
-  const big = host.project().tilesets[1];
+  const big = host.graphics().tilesets[1];
   check(big.size === 16 && big.tiles.length === 2 && big.tiles[1][0] === 10 && big.tiles[1][8] === 20 && big.tiles[1][8 * 16] === 30 && big.tiles[1][8 * 16 + 8] === 40, 'setTileSet: 8 to 16 joins four by four');
   await m.setTileSet({ tileSet: 1, tileSize: 8 });
-  check(same(host.project().tilesets[1].tiles.slice(1).map((x) => x[0]), [10, 20, 30, 40]), 'setTileSet: 16 to 8 cuts them again');
+  check(same(host.graphics().tilesets[1].tiles.slice(1).map((x) => x[0]), [10, 20, 30, 40]), 'setTileSet: 16 to 8 cuts them again');
   await m.setTileSet({ tileSet: 1, tiles: 8 });
-  check(host.project().tilesets[1].tiles.length === 8, 'setTileSet: more tiles');
+  check(host.graphics().tilesets[1].tiles.length === 8, 'setTileSet: more tiles');
   await m.setTileSet({ tileSet: 1, tiles: 3 });
-  check(host.project().tilesets[1].tiles.length === 3, 'setTileSet: fewer tiles');
+  check(host.graphics().tilesets[1].tiles.length === 3, 'setTileSet: fewer tiles');
   await m.setTileSet({ tileSet: 1, format: 'RGB565' });
-  check(host.project().tilesets[1].format === S.VFMT_RGB565 && host.project().tilesets[1].tiles[0][0] === S.RGB565_TRANSPARENT, 'setTileSet: format');
+  check(host.graphics().tilesets[1].format === S.VFMT_RGB565 && host.graphics().tilesets[1].tiles[0][0] === S.RGB565_TRANSPARENT, 'setTileSet: format');
   await m.undo();
   const d = await m.duplicateTileSet({ tileSet: 1, name: 'ground 2' });
-  check(d.index === 2 && host.project().tilesets[2].name === 'ground 2', 'duplicateTileSet with a name');
+  check(d.index === 2 && host.graphics().tilesets[2].name === 'ground 2', 'duplicateTileSet with a name');
   await m.setPixels({ target: { tileSet: 2, tile: 2 }, rows: [[10]] });
   await m.setTileSet({ tileSet: 2, tiles: 6 });
   const dd = await m.dedupeTiles({ tileSet: 2 });
   check(dd.removed === 2 && dd.tiles === 4 && same(dd.map, [0, 1, 2, 3, 3, 3]), 'dedupeTiles: removed and the map of old to new numbers');
   check((await m.renameTileSet({ tileSet: 2, name: 'sky' })).name === 'sky', 'renameTileSet');
   await m.moveTileSet({ tileSet: 2, to: 0 });
-  check(host.project().tilesets[0].name === 'sky', 'moveTileSet');
+  check(host.graphics().tilesets[0].name === 'sky', 'moveTileSet');
   await m.deleteTileSet({ tileSet: 0 });
-  check(host.project().tilesets.length === 2 && host.project().tilesets[1].name === 'ground', 'deleteTileSet');
+  check(host.graphics().tilesets.length === 2 && host.graphics().tilesets[1].name === 'ground', 'deleteTileSet');
   await refuses(m.deleteTileSet({ tileSet: 5 }), ['There is no tile set 5', 'tile sets are 0 to 1'], 'deleteTileSet: a missing one');
 }
 
@@ -324,9 +324,9 @@ const b64 = (bytes) => Buffer.from(bytes).toString('base64');
   const { host, m: m0 } = fresh(), m = track(m0);
   await m.addFrame({ sprite: 0 }); await m.addFrame({ sprite: 0 });
   const a = await m.addAnimation({ sprite: 0 });
-  check(a.index === 0 && a.name === 'anim' && a.ticks === 24 && same(host.project().anims[0].entries, [{ frame: 0, ticks: 8 }, { frame: 1, ticks: 8 }, { frame: 2, ticks: 8 }]), 'addAnimation: every frame for 8 ticks');
+  check(a.index === 0 && a.name === 'anim' && a.ticks === 24 && same(host.graphics().anims[0].entries, [{ frame: 0, ticks: 8 }, { frame: 1, ticks: 8 }, { frame: 2, ticks: 8 }]), 'addAnimation: every frame for 8 ticks');
   const b = await m.addAnimation({ name: 'blink', sprite: 0, entries: [{ frame: 2, ticks: 3 }, { frame: 0 }], loop: false, pingPong: true });
-  check(b.name === 'blink' && host.project().anims[1].flags === S.ANIM_PINGPONG && host.project().anims[1].entries[1].ticks === 8, 'addAnimation: entries, flags, default ticks');
+  check(b.name === 'blink' && host.graphics().anims[1].flags === S.ANIM_PINGPONG && host.graphics().anims[1].entries[1].ticks === 8, 'addAnimation: entries, flags, default ticks');
   await refuses(m.addAnimation({ sprite: 0, entries: [{ frame: 3 }] }), ['entries[0].frame is 3', 'frames 0 to 2'], 'addAnimation: a missing frame');
   await refuses(m.addAnimation({ sprite: 0, entries: [{ frame: 0, ticks: 0 }] }), ['ticks must be from 1 to 65535'], 'addAnimation: 0 ticks');
   await refuses(m.addAnimation({ sprite: 0, entries: [] }), ['entries needs at least 1 item'], 'addAnimation: no entries');
@@ -337,29 +337,29 @@ const b64 = (bytes) => Buffer.from(bytes).toString('base64');
   check(set.loop === false && set.ticks === 2 && (await m.animationAt({ animation: 0, tick: 5 })).stopped, 'setAnimation and a stopped animation');
   await m.addSprite({ frames: 1 });
   await m.setAnimation({ animation: 0, sprite: 1 });
-  check(host.project().anims[0].sprite === 1 && host.project().anims[0].entries[0].frame === 0, 'setAnimation: another sprite keeps entries in its frames');
+  check(host.graphics().anims[0].sprite === 1 && host.graphics().anims[0].entries[0].frame === 0, 'setAnimation: another sprite keeps entries in its frames');
   const d = await m.duplicateAnimation({ animation: 1 });
   check(d.name === 'blink copy', 'duplicateAnimation');
   await m.renameAnimation({ animation: 2, name: 'wink' });
   await m.moveAnimation({ animation: 2, to: 0 });
-  check(same(host.project().anims.map((x) => x.name), ['wink', 'anim', 'blink']), 'renameAnimation and moveAnimation');
+  check(same(host.graphics().anims.map((x) => x.name), ['wink', 'anim', 'blink']), 'renameAnimation and moveAnimation');
   await m.deleteAnimation({ animation: 0 });
-  check(host.project().anims.length === 2, 'deleteAnimation');
+  check(host.graphics().anims.length === 2, 'deleteAnimation');
   await refuses(m.animationAt({ animation: 4, tick: 0 }), ['There is no animation 4'], 'animationAt: a missing animation');
 }
 
 // Files, pictures, raw bytes.
 {
   const { host, m: m0 } = fresh(), m = track(m0);
-  await m.setProjectInfo({ name: 'Round trip' });
+  await m.setGraphicsInfo({ name: 'Round trip' });
   await m.draw({ target: { sprite: 0 }, ops: [{ op: 'fillEllipse', x: 2, y: 2, x2: 13, y2: 13, colour: 40 }] });
   await m.addAnimation({ sprite: 0 });
   const saved = await m.saveRgfx({});
   check(saved.name === 'Round_trip.rgfx' && saved.bytes === Buffer.from(saved.base64, 'base64').length, 'saveRgfx: base64 and size');
-  const want = await m.getProject();
-  await m.newProject();
+  const want = await m.getGraphics();
+  await m.newGraphics();
   const opened = await m.openRgfx({ rgfx: 'data:application/octet-stream;base64,' + saved.base64 });
-  check(same({ ...opened, selection: 0 }, { ...want, selection: 0 }), 'openRgfx of saveRgfx gives the same project (data URL taken)');
+  check(same({ ...opened, selection: 0 }, { ...want, selection: 0 }), 'openRgfx of saveRgfx gives the same graphics file (data URL taken)');
   check(same((await m.getPixels({ target: { sprite: 0 } })).rows[7], [0, 0, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 0, 0]), 'and the same pixels');
   await refuses(m.openRgfx({ rgfx: 'not base64!' }), ['rgfx is not valid base64'], 'openRgfx: not base64');
   await refuses(m.openRgfx({ rgfx: b64(stripPng()) }), ['RGFX'], 'openRgfx: not a graphics file');
@@ -370,20 +370,20 @@ const b64 = (bytes) => Buffer.from(bytes).toString('base64');
   const strip = b64(stripPng());
   const i1 = await m.importPng({ png: strip, name: 'walk.png' });
   check(i1.kind === 'sprite' && i1.added === 4 && i1.name === 'walk' && i1.width === 64 && host.selection().index === i1.index, 'importPng: a strip into a new sprite of square frames');
-  const s1 = host.project().sprites[i1.index];
+  const s1 = host.graphics().sprites[i1.index];
   check(s1.w === 16 && s1.h === 16 && s1.frames.length === 4 && i1.bank === 0 && !i1.newBank, 'importPng: 16 x 16 frames matched to the bank');
-  check(S.valueToArgb(S.VFMT_INDEXED8, s1.frames[2][8 * 16 + 8], host.project().banks[0]) === 0xFF0000FF && s1.frames[2][0] === 0, 'importPng: the colours and the transparency');
+  check(S.valueToArgb(S.VFMT_INDEXED8, s1.frames[2][8 * 16 + 8], host.graphics().banks[0]) === 0xFF0000FF && s1.frames[2][0] === 0, 'importPng: the colours and the transparency');
   const i2 = await m.importPng({ png: strip, across: 2, down: 1, format: 'ARGB8888' });
-  check(host.project().sprites[i2.index].w === 32 && i2.added === 2 && host.project().sprites[i2.index].frames[1][8 * 32 + 8] === 0xFF0000FF, 'importPng: across and down, ARGB8888');
+  check(host.graphics().sprites[i2.index].w === 32 && i2.added === 2 && host.graphics().sprites[i2.index].frames[1][8 * 32 + 8] === 0xFF0000FF, 'importPng: across and down, ARGB8888');
   const i3 = await m.importPng({ png: strip, into: 'newTileSet', tileSize: 8, skipEmpty: true, dedupe: true, colours: 'new' });
-  const t3 = host.project().tilesets[i3.index];
+  const t3 = host.graphics().tilesets[i3.index];
   check(i3.kind === 'tileSet' && i3.added === 16 && i3.newBank && t3.bank === i3.bank && t3.tiles.length === 17, `importPng: a tile set with a new bank (${t3.tiles.length} tiles)`);
   const i4 = await m.importPng({ png: strip, into: 'sprite', index: i1.index });
-  check(i4.index === i1.index && host.project().sprites[i1.index].frames.length === 8, 'importPng: frames added to a sprite');
+  check(i4.index === i1.index && host.graphics().sprites[i1.index].frames.length === 8, 'importPng: frames added to a sprite');
   await m.importPng({ png: strip, into: 'sprite', index: i1.index, replace: true });
-  check(host.project().sprites[i1.index].frames.length === 4, 'importPng: replace');
+  check(host.graphics().sprites[i1.index].frames.length === 4, 'importPng: replace');
   await m.importPng({ png: strip, into: 'tileSet', index: 0, replace: true });
-  check(host.project().tilesets[0].tiles.length === 17, 'importPng: tiles 1 on replaced');
+  check(host.graphics().tilesets[0].tiles.length === 17, 'importPng: tiles 1 on replaced');
   await refuses(m.importPng({ png: strip, into: 'sprite', index: i1.index, frameWidth: 8 }), ['frameWidth is for into "newSprite"'], 'importPng: a frame size for an existing sprite');
   await refuses(m.importPng({ png: strip, into: 'sprite', index: 0, format: 'RGB565' }), ['format must be left out'], 'importPng: another format for an existing sprite');
   await refuses(m.importPng({ png: strip, into: 'sprite', index: 0, colours: 'new' }), ['only for a new sprite or tile set'], 'importPng: a new bank for an existing sprite');
@@ -393,7 +393,7 @@ const b64 = (bytes) => Buffer.from(bytes).toString('base64');
   // exportPng: a palette PNG of the bank, which imports back to the same colour numbers
   const e1 = await m.exportPng({ sprite: i1.index });
   const pic = S.decodePng(S.base64ToBytes(e1.dataUrl));
-  check(e1.width === 64 && e1.height === 16 && pic.palette && same(Array.from(pic.indices.slice(8 * 64, 8 * 64 + 64)), Array.from(S.frameSheet(host.project().sprites[i1.index]).buf.slice(8 * 64, 8 * 64 + 64))), 'exportPng: a palette PNG of the frames');
+  check(e1.width === 64 && e1.height === 16 && pic.palette && same(Array.from(pic.indices.slice(8 * 64, 8 * 64 + 64)), Array.from(S.frameSheet(host.graphics().sprites[i1.index]).buf.slice(8 * 64, 8 * 64 + 64))), 'exportPng: a palette PNG of the frames');
   const e2 = await m.exportPng({ sprite: i1.index, frame: 1, scale: 3 });
   check(e2.width === 48 && e2.height === 48, 'exportPng: one frame, scaled');
   const e3 = await m.exportPng({ tileSet: 0 });
@@ -405,7 +405,7 @@ const b64 = (bytes) => Buffer.from(bytes).toString('base64');
   const tb = await m.exportBin({ kind: 'tileSet', index: 0 });
   check(tb.bytes === 17 * 64 && Buffer.from(tb.base64, 'base64').length === tb.bytes, 'exportBin: a tile set, a byte a pixel');
   check((await m.exportBin({ kind: 'sprite', index: i2.index })).bytes === 2 * 32 * 16 * 4, 'exportBin: an ARGB8888 sprite');
-  check((await m.exportBin({ kind: 'palettes' })).bytes === host.project().banks.length * 1024, 'exportBin: the palettes');
+  check((await m.exportBin({ kind: 'palettes' })).bytes === host.graphics().banks.length * 1024, 'exportBin: the palettes');
   await refuses(m.exportBin({ kind: 'sprite' }), ['index is required'], 'exportBin: no index');
   // renderPng
   const r1 = await m.renderPng({ sprite: i1.index, frame: 3, scale: 2, background: '#000000' });
@@ -423,24 +423,24 @@ const b64 = (bytes) => Buffer.from(bytes).toString('base64');
 {
   const { host, m: m0 } = fresh(), m = track(m0);
   check((await m.undo({})).done === false && (await m.redo({})).done === false, 'nothing to undo or redo');
-  const frame0 = host.project().sprites[0].frames[0];
+  const frame0 = host.graphics().sprites[0].frames[0];
   await m.draw({ target: { sprite: 0 }, ops: [{ op: 'fillRect', x: 0, y: 0, x2: 15, y2: 15, colour: 50 }] });
   check(frame0.every((v) => v === 0), 'the frame before the call is not changed in place');
   await m.addFrame({ sprite: 0, copyOf: 0 });
-  check(host.project().sprites[0].frames.length === 2, 'two calls');
-  check((await m.undo()).done && host.project().sprites[0].frames.length === 1 && host.project().sprites[0].frames[0][0] === 50, 'undo one call');
+  check(host.graphics().sprites[0].frames.length === 2, 'two calls');
+  check((await m.undo()).done && host.graphics().sprites[0].frames.length === 1 && host.graphics().sprites[0].frames[0][0] === 50, 'undo one call');
   await m.undo();
-  check(host.project().sprites[0].frames[0][0] === 0, 'undo the draw');
+  check(host.graphics().sprites[0].frames[0][0] === 0, 'undo the draw');
   await m.redo(); await m.redo();
-  check(host.project().sprites[0].frames.length === 2 && host.project().sprites[0].frames[1][0] === 50, 'redo both');
-  await m.getProject(); await m.getPixels({ target: { sprite: 0 } }); await m.select({ kind: 'tileSet', index: 0 });
+  check(host.graphics().sprites[0].frames.length === 2 && host.graphics().sprites[0].frames[1][0] === 50, 'redo both');
+  await m.getGraphics(); await m.getPixels({ target: { sprite: 0 } }); await m.select({ kind: 'tileSet', index: 0 });
   check(host.undoSteps === 2, 'reading and selecting make no undo steps');
   // change() for the page's own changes (the Import dialog)
   const pic = S.decodePng(stripPng());
-  const r = m0.change(() => S.importPicture(host.project(), pic, { into: 'sprite', index: null, frameWidth: 16, frameHeight: 16, format: S.VFMT_INDEXED8, colours: 'bank', bank: 0, name: 'x.png' }));
+  const r = m0.change(() => S.importPicture(host.graphics(), pic, { into: 'sprite', index: null, frameWidth: 16, frameHeight: 16, format: S.VFMT_INDEXED8, colours: 'bank', bank: 0, name: 'x.png' }));
   check(r.added === 4 && host.undoSteps === 3, 'change(): importPicture as one undo step');
-  try { m0.change(() => { host.project().name = 'half done'; throw new Error('stop'); }); } catch { /* expected */ }
-  check(host.project().name === 'Untitled' && host.undoSteps === 3, 'change(): a failure is rolled back');
+  try { m0.change(() => { host.graphics().name = 'half done'; throw new Error('stop'); }); } catch { /* expected */ }
+  check(host.graphics().name === 'Untitled' && host.undoSteps === 3, 'change(): a failure is rolled back');
   await m.undo();
   await refuses(m.addFrame({ sprite: 9 }), ['There is no sprite 9'], 'a failing call after an undo');
   check((await m.redo()).done && host.undoSteps === 3, 'a failed call leaves the redo steps');
@@ -465,11 +465,11 @@ const b64 = (bytes) => Buffer.from(bytes).toString('base64');
     await w.ready;
     check(w.form === 'toolManager' && w.tools === m.tools.length && reg.length === m.tools.length, 'toolManager: every tool registered');
     check(waited instanceof Promise, 'toolManager: waitForToolsUntil given the registration');
-    const gp = reg.find((x) => x.tool.name === 'getProject').tool, ad = reg.find((x) => x.tool.name === 'addSprite').tool;
+    const gp = reg.find((x) => x.tool.name === 'getGraphics').tool, ad = reg.find((x) => x.tool.name === 'addSprite').tool;
     const nl = gp.naturalLanguageProperties;
-    check(nl.title === 'Describe the project' && nl.inputSchema.type === 'object' && same(nl.outputSchema, { type: 'object' }) && nl.annotations.readOnlyHint === true && ad.naturalLanguageProperties.annotations.readOnlyHint === false, 'toolManager: title, schemas, readOnlyHint');
+    check(nl.title === 'Describe the graphics file' && nl.inputSchema.type === 'object' && same(nl.outputSchema, { type: 'object' }) && nl.annotations.readOnlyHint === true && ad.naturalLanguageProperties.annotations.readOnlyHint === false, 'toolManager: title, schemas, readOnlyHint');
     const r = await ad.execute({ width: 8, height: 8 }, { signal: new AbortController().signal });
-    check(r.index === 1 && (await m.getProject()).sprites.length === 2, 'toolManager: a call changes the project');
+    check(r.index === 1 && (await m.getGraphics()).sprites.length === 2, 'toolManager: a call changes the graphics file');
     const bad = await ad.execute({ width: 999 }, {});
     check(same(bad, { error: 'input.width must be from 1 to 256, not 999.' }), 'toolManager: an error as { error }');
     check(reg.every((x) => x.opts.signal && !x.opts.signal.aborted), 'toolManager: a signal each, not aborted');
@@ -527,10 +527,10 @@ const b64 = (bytes) => Buffer.from(bytes).toString('base64');
   const box = { TextDecoder, TextEncoder };
   box.globalThis = box;
   vm.runInNewContext(bundle(), box);
-  const PS = box.STUDIO, pm = PS.makeApi(PS.memoryHost());
+  const PS = box.SPRITES, pm = PS.makeApi(PS.memoryHost());
   check(PS.API_TOOLS.length === S.API_TOOLS.length && typeof PS.registerWebMcp === 'function', 'the page\'s copy has the API and WebMCP');
-  await pm.setProjectInfo({ name: 'In the page' });
-  check((await pm.addSprite({ width: 4, height: 4 })).index === 1 && (await pm.getProject()).name === 'In the page', 'the page\'s copy runs the tools');
+  await pm.setGraphicsInfo({ name: 'In the page' });
+  check((await pm.addSprite({ width: 4, height: 4 })).index === 1 && (await pm.getGraphics()).name === 'In the page', 'the page\'s copy runs the tools');
 }
 
 console.log(`${checks - failed}/${checks} API checks passed`);

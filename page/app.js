@@ -1,15 +1,15 @@
 // SPDX-License-Identifier: GPL-3.0-only
-// The studio's page: the editor around the graphics library (globalThis.STUDIO,
+// The editor's page: the editor around the graphics library (globalThis.SPRITES,
 // src/). scripts/build.mjs inlines this file into page/index.html.
 //
-// The project P is replaced, never changed in place, where an undo step
+// The graphics file P is replaced, never changed in place, where an undo step
 // could still see it: snapshot() keeps a copy of its structure that shares
 // the pixel arrays, and own() copies an array before its first change after
 // a snapshot. So an undo step costs little more than the pixels that changed.
 
-const S = STUDIO;
+const S = SPRITES;
 const $ = (id) => document.getElementById(id);
-const COLS = S.TILE_SHEET_COLS, PAD = 24, MAX_ZOOM = 64, STORE = 'minoarc-studio';
+const COLS = S.TILE_SHEET_COLS, PAD = 24, MAX_ZOOM = 64, STORE = 'minoarc-sprites';
 const IDX = S.VFMT_INDEXED8, T = S.TRANSPARENT;
 const TOOLS = [['pencil', 'B', '✎', 'Pencil'], ['eraser', 'E', '⌫', 'Eraser'], ['line', 'L', '╱', 'Line'],
   ['rect', 'R', '▭', 'Rectangle'], ['ellipse', 'O', '◯', 'Ellipse'], ['fill', 'G', '▧', 'Flood fill'],
@@ -21,7 +21,7 @@ const hex = (v, n) => v.toString(16).toUpperCase().padStart(n, '0');
 const abgr = (c) => ((c & 0xFF00FF00) | (c >>> 16 & 0xFF) | (c & 0xFF) << 16) >>> 0;   // ARGB as ImageData's bytes, little endian
 const cssColour = (c) => `rgba(${c >>> 16 & 255},${c >>> 8 & 255},${c & 255},${((c >>> 24) / 255).toFixed(3)})`;
 
-let P = S.newProject();
+let P = S.newGraphics();
 const ui = { kind: 'sprite', index: 0, frame: 0, tile: 1, entry: 0, bankView: 0, palPick: 16, zoom: 0,
   grid: true, tileGrid: true, onion: false, tool: 'pencil', filled: false, slot: 0,
   colors: [[0xFFFF, S.RGB565_TRANSPARENT], [0xFFFFFFFF, 0], [16, 0]] };
@@ -30,7 +30,7 @@ let clip = null, drag = null, hover = null;
 let undoStack = [], redoStack = [], fresh = new WeakSet(), lastKey = null, lastTime = 0;
 let dirty = false, fileHandle = null, fileName = 'graphics.rgfx', storeFailed = false, version = 0;
 
-// ---------------------------------------------------------------- the project and where we are
+// ---------------------------------------------------------------- the graphics file and where we are
 
 const listOf = (kind) => (kind === 'tileset' ? P.tilesets : kind === 'sprite' ? P.sprites : P.anims);
 function asset() {
@@ -78,7 +78,7 @@ function freeze(p) {
   return { ...p, banks: p.banks.slice(), tilesets: p.tilesets.map((t) => ({ ...t, tiles: t.tiles.slice() })),
     sprites: p.sprites.map((s) => ({ ...s, frames: s.frames.slice() })),
     anims: p.anims.map((a) => ({ ...a, entries: a.entries.map((e) => ({ ...e })) })),
-    studio: { ...p.studio }, extra: p.extra.slice() };
+    editor: { ...p.editor }, extra: p.extra.slice() };
 }
 const where = () => ({ kind: ui.kind, index: ui.index, frame: ui.frame, tile: ui.tile, entry: ui.entry, bankView: ui.bankView });
 
@@ -549,7 +549,7 @@ function showPos(sf, x, y) {
   $('pos').textContent = t;
 }
 
-// ---------------------------------------------------------------- left: project and lists
+// ---------------------------------------------------------------- left: graphics file and lists
 
 function renderMeta() {
   for (const [id, k] of [['m-name', 'name'], ['m-auth', 'auth'], ['m-licn', 'licn'], ['m-tver', 'tver'], ['m-desc', 'desc']])
@@ -824,7 +824,7 @@ function renderColours() {
   // the bank
   $('bank-view').innerHTML = bankOptions(ui.bankView);
   $('bank-view').disabled = !P.banks.length;
-  $('bank-note').textContent = !P.banks.length ? 'The project has no palette: add a bank on the left.'
+  $('bank-note').textContent = !P.banks.length ? 'The graphics file has no palette: add a bank on the left.'
     : a && a.format === IDX && a.bank !== ui.bankView ? `This ${a.tiles ? 'tile set' : 'sprite'} draws with bank ${a.bank}; you are editing bank ${ui.bankView}.` : '';
   const ctx = palCanvas.getContext('2d');
   ctx.clearRect(0, 0, palCanvas.width, palCanvas.height);
@@ -1288,24 +1288,24 @@ const HELP_TABS = {
       for INDEXED8 the colours are matched to a bank, or a new bank is made of the picture's own colours. A palette PNG of
       the bank keeps its colour numbers exactly. <b>Export</b> writes sheets as PNG and the raw bytes a game copies to video memory.</p>`,
   Files: () => `
-    <p>Projects are <b>.rgfx</b> files, the Minoarc graphics format (docs/graphics-format.md in the minoarc repository): the
+    <p>Graphics files are <b>.rgfx</b> files, the Minoarc graphics format (docs/graphics-format.md in the minoarc repository): the
       palettes, tile sets, sprites and animations stored exactly as the video driver reads them, in the Minoarc chunk container.
-      The studio keeps its own settings (tool, zoom, colours, what is selected) in a private chunk, <code>xSTD</code>, that other
+      The editor keeps its own settings (tool, zoom, colours, what is selected) in a private chunk, <code>xSTD</code>, that other
       programs skip.</p>
     <p><b>Save</b> writes back to the file you opened where the browser allows it (Chrome, Edge); elsewhere it downloads the file.
-      <b>Open…</b> takes a .rgfx file or a PNG (imported). The page also remembers the last project in this browser, so a reload
+      <b>Open…</b> takes a .rgfx file or a PNG (imported). The page also remembers the last graphics file in this browser, so a reload
       loses nothing; <b>New</b> starts over. Nothing is uploaded: everything stays on this computer.</p>
-    <p>The command-line converters <code>png2rgfx.js</code> and <code>rgfx2png.js</code> (in the studio's repository) do the same
+    <p>The command-line converters <code>png2rgfx.js</code> and <code>rgfx2png.js</code> (in the sprites repository) do the same
       conversions as Import and Export.</p>`,
   Scripting: () => `
-    <p>Everything the studio does is also a function of <code>document.minoarc.studio</code>, for scripts in the browser's console and for
-      AI agents: <code>await document.minoarc.studio.addSprite({ width: 32, height: 32 })</code>. Each takes one object and returns plain JSON;
-      bad input is refused with an error that names the field. A call that changes the project is one undo step, so Undo takes it back.
+    <p>Everything the editor does is also a function of <code>document.minoarc.sprites</code>, for scripts in the browser's console and for
+      AI agents: <code>await document.minoarc.sprites.addSprite({ width: 32, height: 32 })</code>. Each takes one object and returns plain JSON;
+      bad input is refused with an error that names the field. A call that changes the graphics file is one undo step, so Undo takes it back.
       Numbers count from 0, sizes are pixels, times are ticks of 1/60 s; INDEXED8 pixels are colour numbers, the other formats
-      <code>"#rrggbb"</code>, <code>"#rrggbbaa"</code> or <code>"transparent"</code>. docs/api.md in the studio's repository describes every field.</p>
+      <code>"#rrggbb"</code>, <code>"#rrggbbaa"</code> or <code>"transparent"</code>. docs/api.md in the sprites repository describes every field.</p>
     <p><b>Seeing the pictures:</b> <code>renderPng</code> returns a picture as data. An agent that sees the page only in screenshots
       calls <code>showPreview</code> instead, which shows a sprite, a sheet or a playing animation in a window you can drag or close.</p>
-    <p><b>MCP:</b> the studio's repository also has a local MCP server, <code>mcp/server.mjs</code>, with the same tools for Claude Code
+    <p><b>MCP:</b> the sprites repository also has a local MCP server, <code>mcp/server.mjs</code>, with the same tools for Claude Code
       and other MCP clients, working on .rgfx files on disk (README, "Use with Claude Code").</p>
     <p><b>WebMCP:</b> ${minoarc.webmcp && minoarc.webmcp.form ? `${minoarc.webmcp.tools} tools are registered (${minoarc.webmcp.form}), so an AI agent in this browser can use them.`
       : 'this browser has no WebMCP, so the tools are not offered to agents. WebMCP is in an origin trial in Chrome 149 and Edge 150; locally, enable <code>chrome://flags/#enable-webmcp-testing</code>.'}</p>
@@ -1323,11 +1323,11 @@ $('h-tabs').onclick = (e) => { const b = e.target.closest('button'); if (b) { he
 
 // ---------------------------------------------------------------- files
 
-function studioState() {
+function editorState() {
   return { v: 1, kind: ui.kind, index: ui.index, frame: ui.frame, tile: ui.tile, entry: ui.entry, bankView: ui.bankView, palPick: ui.palPick,
     zoom: ui.zoom, grid: ui.grid, tileGrid: ui.tileGrid, onion: ui.onion, tool: ui.tool, filled: ui.filled, colors: ui.colors };
 }
-function applyStudio(st) {
+function applyEditor(st) {
   if (!st || st.v !== 1) return;
   for (const k of ['index', 'frame', 'tile', 'entry', 'bankView', 'palPick', 'zoom']) if (Number.isInteger(st[k]) && st[k] >= 0) ui[k] = st[k];
   for (const k of ['grid', 'tileGrid', 'onion', 'filled']) if (typeof st[k] === 'boolean') ui[k] = st[k];
@@ -1337,11 +1337,11 @@ function applyStudio(st) {
     ui.colors = st.colors.map((c) => c.map((v) => v >>> 0));
   ui.zoom = clamp(ui.zoom, 0, MAX_ZOOM);
 }
-function setProject(p, name, handle) {
+function setGraphics(p, name, handle) {
   P = p; fileName = name; fileHandle = handle || null;
   undoStack = []; redoStack = []; fresh = new WeakSet(); sel = null; lastKey = null;
   ui.zoom = 0;
-  applyStudio(p.studio);
+  applyEditor(p.editor);
   fix();
   dirty = false; version++;
   renderAll(); store();
@@ -1354,11 +1354,11 @@ async function openBuffer(bytes, name, handle) {
   }
   let p;
   try { p = S.readRgfx(bytes); } catch (e) {
-    return status(e.code === 'unsupported' ? `${name} is in a version this studio cannot read: ${e.message}.`
+    return status(e.code === 'unsupported' ? `${name} is in a version this editor cannot read: ${e.message}.`
       : e.code === 'type' ? `${name} is not a Minoarc graphics file (.rgfx) or a PNG.` : `${name} is damaged: ${e.message}.`, true);
   }
-  if (dirty && !(await ask('Open another project?', 'The changes to this one since it was last saved will be lost.', { ok: 'Open' }))) return;
-  setProject(p, name, handle);
+  if (dirty && !(await ask('Open another graphics file?', 'The changes to this one since it was last saved will be lost.', { ok: 'Open' }))) return;
+  setGraphics(p, name, handle);
   status(`Opened ${name}: ${p.tilesets.length} tile set${p.tilesets.length === 1 ? '' : 's'}, ${p.sprites.length} sprite${p.sprites.length === 1 ? '' : 's'}, ${p.anims.length} animation${p.anims.length === 1 ? '' : 's'}.`);
 }
 async function openFile() {
@@ -1391,7 +1391,7 @@ function download(bytes, name) {
 }
 async function save(as) {
   commitFloat();
-  P.studio = studioState();
+  P.editor = editorState();
   let bytes;
   try { bytes = S.writeRgfx(P); } catch (e) { return status('Cannot write the file: ' + e.message, true); }
   const name = fileBase(P.name) + '.rgfx';
@@ -1408,12 +1408,12 @@ async function save(as) {
   } catch (e) { if (e.name !== 'AbortError') status('Cannot save: ' + e.message, true); }
 }
 
-// The last project, kept in this browser so a reload loses nothing.
+// The last graphics file, kept in this browser so a reload loses nothing.
 let storeTimer = 0;
 function store() { clearTimeout(storeTimer); storeTimer = setTimeout(storeNow, 400); }
 function storeNow() {
   try {
-    const b = S.writeRgfx({ ...P, studio: studioState() });
+    const b = S.writeRgfx({ ...P, editor: editorState() });
     let s = '';
     for (let i = 0; i < b.length; i += 0x8000) s += String.fromCharCode.apply(null, b.subarray(i, i + 0x8000));
     localStorage.setItem(STORE, btoa(s));
@@ -1427,7 +1427,7 @@ function restore() {
     const s = localStorage.getItem(STORE);
     if (!s) return false;
     const p = S.readRgfx(Uint8Array.from(atob(s), (c) => c.charCodeAt(0)));
-    setProject(p, localStorage.getItem(STORE + '-name') || 'graphics.rgfx');
+    setGraphics(p, localStorage.getItem(STORE + '-name') || 'graphics.rgfx');
     dirty = !!localStorage.getItem(STORE + '-dirty');
     return true;
   } catch { return false; }
@@ -1443,9 +1443,9 @@ function renderAll() {
 }
 
 $('new').onclick = async () => {
-  if (dirty && !(await ask('Start a new project?', 'The changes to this one since it was last saved will be lost.', { ok: 'New project' }))) return;
-  setProject(S.newProject(), 'graphics.rgfx');
-  status('A new project: a 16 × 16 sprite and an 8 × 8 tile set, INDEXED8, with the default palette in bank 0.');
+  if (dirty && !(await ask('Start a new graphics file?', 'The changes to this one since it was last saved will be lost.', { ok: 'New graphics file' }))) return;
+  setGraphics(S.newGraphics(), 'graphics.rgfx');
+  status('A new graphics file: a 16 × 16 sprite and an 8 × 8 tile set, INDEXED8, with the default palette in bank 0.');
 };
 $('open').onclick = openFile;
 $('file').onchange = async (e) => { const f = e.target.files[0]; e.target.value = ''; if (f) openBuffer(new Uint8Array(await f.arrayBuffer()), f.name); };
@@ -1543,18 +1543,18 @@ document.addEventListener('click', (e) => {
   if (b && !b.closest('dialog')) setTimeout(() => { b.blur(); scroller.focus({ preventScroll: true }); }, 0);
 });
 
-// For scripted checks and the console: the project and the editor's state.
-window.studio = { get project() { return P; }, get geo() { return geo; }, ui, select, setTool, renderAll, transform, undo, redo, openImport, openHelp };
+// For scripted checks and the console: the graphics file and the editor's state.
+window.sprites = { get graphics() { return P; }, get geo() { return geo; }, ui, select, setTool, renderAll, transform, undo, redo, openImport, openHelp };
 
 // ---------------------------------------------------------------- the API and WebMCP
 
-// document.minoarc.studio: the studio's tools (src/api.js) on this editor. Each change
+// document.minoarc.sprites: the editor's tools (src/api.js) on this editor. Each change
 // is an undo step of the editor's own, saved in the browser and drawn at once.
 const KIND_API = { tileset: 'tileSet', sprite: 'sprite', anim: 'animation' }, KIND_UI = { tileSet: 'tileset', sprite: 'sprite', animation: 'anim' };
 let redoKept = [];
 const pageHost = {
-  project: () => P,
-  replace(p) { P = p; applyStudio(p.studio); ui.zoom = 0; },
+  graphics: () => P,
+  replace(p) { P = p; applyEditor(p.editor); ui.zoom = 0; },
   selection: () => ({ kind: KIND_API[ui.kind], index: ui.index, frame: ui.frame, tile: ui.tile, entry: ui.entry, bank: ui.bankView }),
   select(s) {
     const kind = s.kind ? KIND_UI[s.kind] : ui.kind, index = s.index ?? (kind !== ui.kind ? 0 : ui.index), moved = kind !== ui.kind || index !== ui.index;
@@ -1575,9 +1575,9 @@ const pageHost = {
   changed() { fix(); changed(); renderAll(); },
   undo() { const had = undoStack.length > 0; undo(); return had; },
   redo() { const had = redoStack.length > 0; redo(); return had; },
-  studioState,
+  editorState,
 };
-// The tools that work on the editor itself rather than the project.
+// The tools that work on the editor itself rather than the graphics file.
 const PAGE_RUNS = {
   setTool({ tool, filled }) {
     setTool(tool);
@@ -1609,7 +1609,7 @@ const PAGE_RUNS = {
 };
 // ---------------------------------------------------------------- the preview window (showPreview)
 // A picture in a window over the editor, for agents that see the page only in screenshots. It is
-// drawn by renderPng, so it shows exactly what renderPng returns, and follows the project as it changes.
+// drawn by renderPng, so it shows exactly what renderPng returns, and follows the graphics file as it changes.
 const apv = { spec: null, key: '', start: 0, busy: false, frame: 0 };
 function apvWhat(s) {
   const n = (list, i) => (list[i] && list[i].name ? ` ${list[i].name}` : '');
@@ -1647,7 +1647,7 @@ function apvInfo(r) {
   $('apv-info').textContent = s.pic.animation !== undefined ? `tick ${r.tick} · entry ${r.entry} · frame ${r.frame}`
     : `${cv.width} × ${cv.height} px · ×${parseInt(cv.style.width, 10) / cv.width}`;
 }
-// Redraws when the project changes, and plays an animation; runs only while the window is open.
+// Redraws when the graphics file changes, and plays an animation; runs only while the window is open.
 async function apvTick(now) {
   const s = apv.spec;
   if (!s || $('apv').hidden) return;
@@ -1690,7 +1690,7 @@ const minoarc = S.makeApi(pageHost, PAGE_RUNS);
 minoarc.webmcp = { form: null, tools: 0 };
 // document.minoarc is shared by the Minoarc pages (the tracker adds its own): made if missing, never replaced.
 document.minoarc ??= {};
-document.minoarc.studio = minoarc;
+document.minoarc.sprites = minoarc;
 // WebMCP, where the browser has it: the same tools offered to AI agents.
 // It is shown in its own place in the status bar, so later messages do not hide it.
 function showWebmcp(text, title, error) {
@@ -1701,11 +1701,11 @@ try {
   const w = S.registerWebMcp(minoarc, { window, navigator, document });
   minoarc.webmcp = { form: w.form, tools: w.tools, unregister: w.unregister };
   if (w.form) {
-    showWebmcp(`WebMCP: ${w.tools} tools registered (${w.form})`, 'AI agents in this browser can use the studio\'s tools: F1, Scripting.');
+    showWebmcp(`WebMCP: ${w.tools} tools registered (${w.form})`, 'AI agents in this browser can use the editor\'s tools: F1, Scripting.');
     w.ready.catch((e) => { minoarc.webmcp.error = e.message; showWebmcp('WebMCP: registering failed', e.message, true); });
   }
 } catch (e) { minoarc.webmcp = { form: null, tools: 0, error: e.message }; showWebmcp('WebMCP: not registered', e.message, true); }
 
-if (restore()) status('Restored the last project from this browser. New starts over.');
-else { renderAll(); status('A new project: draw on the sprite, or pick the tile set on the left. F1 for help.'); }
+if (restore()) status('Restored the last graphics file from this browser. New starts over.');
+else { renderAll(); status('A new graphics file: draw on the sprite, or pick the tile set on the left. F1 for help.'); }
 scroller.focus({ preventScroll: true });

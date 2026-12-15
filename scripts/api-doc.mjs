@@ -36,18 +36,18 @@ function fields(schema, prefix = '') {
   }
   return rows;
 }
-const kindText = (t) => (t.page ? 'Page only (the editor itself, not the project).' : t.files ? 'MCP server only (files on disk).' + (t.readOnly ? '' : ' Changes the project: one undo step.') : t.readOnly ? 'Reads only.' : t.bare ? 'Changes the editor, not the project.' : 'Changes the project: one undo step.');
+const kindText = (t) => (t.page ? 'Page only (the editor itself, not the graphics file).' : t.files ? 'MCP server only (files on disk).' + (t.readOnly ? '' : ' Changes the graphics file: one undo step.') : t.readOnly ? 'Reads only.' : t.bare ? 'Changes the editor, not the graphics file.' : 'Changes the graphics file: one undo step.');
 
 export function apiDoc() {
-  const out = [`# The studio's API (version ${API_VERSION})`, '',
+  const out = [`# The editor's API (version ${API_VERSION})`, '',
     'Made by `scripts/api-doc.mjs` from the tool table in `src/api.js`; do not edit by hand.', '',
-    'Every tool is a method of `document.minoarc.studio` in the studio page, taking one input object and returning a promise',
-    'of a plain JSON object: `await document.minoarc.studio.addSprite({ width: 32, height: 32 })`, or',
-    '`document.minoarc.studio.call(\'addSprite\', { ... })`. Where the browser has WebMCP, the same tools are registered as',
+    'Every tool is a method of `document.minoarc.sprites` in the editor page, taking one input object and returning a promise',
+    'of a plain JSON object: `await document.minoarc.sprites.addSprite({ width: 32, height: 32 })`, or',
+    '`document.minoarc.sprites.call(\'addSprite\', { ... })`. Where the browser has WebMCP, the same tools are registered as',
     'WebMCP tools of the same names, and the local MCP server (`mcp/server.mjs`) offers them to MCP clients such as Claude',
     'Code, with tools for files on disk besides. Bad input is refused with an Error that names the field; a tool that fails',
     'changes nothing.',
-    'Every tool that changes the project is one undo step, so Undo in the editor takes it back.', '',
+    'Every tool that changes the graphics file is one undo step, so Undo in the editor takes it back.', '',
     'Numbers count from 0. Sizes and coordinates are in pixels, x from the left and y from the top; animation times are',
     'ticks of 1/60 s. Formats are `INDEXED8` (colour numbers 0-255 of a palette bank, 0 transparent), `RGB565` and',
     '`ARGB8888`; their pixels are written `"#rrggbb"`, `"#rrggbbaa"` or `"transparent"`. Files and pictures travel as',

@@ -1,18 +1,18 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Minoarc graphics files (.rgfx, the minoarc repository's
 // docs/graphics-format.md, chunks PALT, TILE, SPRT and ANIM in
-// docs/file-chunks.md 2.30-2.33): a project read from and written to one,
+// docs/file-chunks.md 2.30-2.33): a graphics file read from and written to one,
 // with every rule of the format checked, and the raw pixel data a game
 // copies to video memory.
 //
-// A project:
+// A graphics file:
 //   { name, auth, desc, licn, tver, date: { time, tz } or null,
 //     palFirst, banks: [Uint32Array(256) ARGB, ...] (banks palFirst on, none if no PALT),
 //     tilesets: [{ name, format, size, bank, tiles: [Uint32Array(size * size)] }],
 //     sprites: [{ name, w, h, format, bank, ox, oy, frames: [Uint32Array(w * h)] }],
 //     anims: [{ name, sprite, flags, entries: [{ frame, ticks }] }],
 //     image: an IMAG chunk's data or null, kept as it is,
-//     studio: the studio's editing state (the private chunk xSTD, JSON),
+//     editor: the editor's editing state (the private chunk xSTD, JSON),
 //     extra: [{ tag, data }] other private chunks, kept as they are }
 // Pixels are values in the asset's format (src/pixels.js).
 
@@ -20,7 +20,7 @@ import { FormatError, bytesText, concatBytes, readChunks, textBytes, writeChunks
 import { BYTES_PER_PIXEL, TRANSPARENT, VFMT_INDEXED8, packPixels, unpackPixels, validFormat } from './pixels.js';
 import { defaultPalette } from './quantize.js';
 
-export const RGFX_MAGIC = 'RGFX', RGFX_DVER = 1, STUDIO_TAG = 'xSTD';
+export const RGFX_MAGIC = 'RGFX', RGFX_DVER = 1, EDITOR_TAG = 'xSTD';
 export const NAME_BYTES = 16, MAX_TILES = 65536, MAX_FRAMES = 65535, MAX_SPRITE = 256, MAX_ENTRIES = 1024, MAX_BANKS = 16;
 export const ANIM_LOOP = 1, ANIM_PINGPONG = 2;
 // Text chunks: [field, tag, max bytes]
@@ -45,15 +45,15 @@ export function newAnim(name = 'anim', sprite = 0, entries = [{ frame: 0, ticks:
   return { name, sprite, flags, entries: entries.map((e) => ({ ...e })) };
 }
 
-// What the studio starts with: the default palette in bank 0, one 8 x 8 tile set and one 16 x 16 sprite, both INDEXED8.
-export function newProject() {
+// What the editor starts with: the default palette in bank 0, one 8 x 8 tile set and one 16 x 16 sprite, both INDEXED8.
+export function newGraphics() {
   return { name: 'Untitled', auth: '', desc: '', licn: '', tver: '', date: null,
     palFirst: 0, banks: [defaultPalette()],
     tilesets: [newTileSet('tiles')], sprites: [newSprite('sprite')], anims: [],
-    image: null, studio: {}, extra: [] };
+    image: null, editor: {}, extra: [] };
 }
 
-// The colours of bank n, or null if the project has no such bank.
+// The colours of bank n, or null if the graphics file has no such bank.
 export const bankColours = (p, n) => (n >= p.palFirst && n < p.palFirst + p.banks.length ? p.banks[n - p.palFirst] : null);
 
 // ---------------------------------------------------------------- names and dates
@@ -97,8 +97,8 @@ export function textDate(s) {
 
 // ---------------------------------------------------------------- checking
 
-// The problems that keep a project from being written, as sentences; none if it is fine.
-export function checkProject(p) {
+// The problems that keep a graphics file from being written, as sentences; none if it is fine.
+export function checkGraphics(p) {
   const bad = [];
   if (p.banks.length) {
     if (p.banks.length > MAX_BANKS) bad.push('more than 16 palette banks');
@@ -191,7 +191,7 @@ export function animChunk(a) {
 }
 
 export function writeRgfx(p) {
-  const bad = checkProject(p);
+  const bad = checkGraphics(p);
   if (bad.length) throw new Error(bad.join('; '));
   const chunks = [];
   for (const [field, tag, max] of TEXT_CHUNKS) {
@@ -203,8 +203,8 @@ export function writeRgfx(p) {
   new DataView(dver.buffer).setUint32(0, RGFX_DVER, true);
   chunks.push({ tag: 'DVER', data: dver });
   if (p.image) chunks.push({ tag: 'IMAG', data: p.image });
-  if (p.studio && Object.keys(p.studio).length) chunks.push({ tag: STUDIO_TAG, data: textBytes(JSON.stringify(p.studio)) });
-  for (const x of p.extra || []) if (x.tag !== STUDIO_TAG) chunks.push(x);
+  if (p.editor && Object.keys(p.editor).length) chunks.push({ tag: EDITOR_TAG, data: textBytes(JSON.stringify(p.editor)) });
+  for (const x of p.extra || []) if (x.tag !== EDITOR_TAG) chunks.push(x);
   if (p.banks.length) chunks.push({ tag: 'PALT', data: paltChunk(p) });
   for (const t of p.tilesets) chunks.push({ tag: 'TILE', data: tileChunk(t) });
   for (const s of p.sprites) chunks.push({ tag: 'SPRT', data: spriteChunk(s) });
@@ -214,12 +214,12 @@ export function writeRgfx(p) {
 
 // ---------------------------------------------------------------- reading
 
-// A project from a .rgfx file. Throws FormatError: code 'damaged', 'type'
+// A graphics file from a .rgfx file. Throws FormatError: code 'damaged', 'type'
 // (not a graphics file) or 'unsupported' (a DVER or container version this does not read).
 export function readRgfx(buf) {
   const chunks = readChunks(buf, RGFX_MAGIC);
   const p = { name: '', auth: '', desc: '', licn: '', tver: '', date: null, palFirst: 0, banks: [],
-    tilesets: [], sprites: [], anims: [], image: null, studio: {}, extra: [] };
+    tilesets: [], sprites: [], anims: [], image: null, editor: {}, extra: [] };
   const seen = new Set();
   let phase = 0, dver = null;
   const damaged = (m) => { throw new FormatError(m); };
@@ -246,8 +246,8 @@ export function readRgfx(buf) {
       const w = dv.getUint16(0, true), h = dv.getUint16(2, true);
       if (data[4] === 0 && data.length < 6 + w * h * 2) damaged('the IMAG chunk is too short for its picture');
       if (data[5] === 0 && !p.image) p.image = data;
-    } else if (tag === STUDIO_TAG) {
-      try { p.studio = JSON.parse(bytesText(data)) || {}; } catch { p.studio = {}; }
+    } else if (tag === EDITOR_TAG) {
+      try { p.editor = JSON.parse(bytesText(data)) || {}; } catch { p.editor = {}; }
     } else if (tag[0] === 'x') {
       p.extra.push({ tag, data });
     } else if (tag === 'PALT') {

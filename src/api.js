@@ -1,16 +1,16 @@
 // SPDX-License-Identifier: GPL-3.0-only
-// The studio's functions as tools, for scripts and AI agents: one table
+// The editor's functions as tools, for scripts and AI agents: one table
 // (API_TOOLS), each tool with a name, a title, a description, a JSON Schema
 // of its input, whether it only reads, and what it does.
 //
 // The page offers them as document.minoarc.<name>(input) and, where the
 // browser has WebMCP, as WebMCP tools (src/webmcp.js); the tests run them
-// in Node on a project in memory (memoryHost). docs/api.md is made from
+// in Node on a graphics file in memory (memoryHost). docs/api.md is made from
 // this table by scripts/api-doc.mjs.
 //
-// A tool works on a host: the project, what is selected, and the undo
+// A tool works on a host: the graphics file, what is selected, and the undo
 // steps. makeApi() checks the input against the schema, and wraps every
-// tool that changes the project in an undo step that is taken back whole
+// tool that changes the graphics file in an undo step that is taken back whole
 // if the tool fails. Tools never change a pixel array in place: they put
 // a new one in its place, so an undo step that shares the old one keeps it.
 // Tools marked `page` work on the editor itself (tool, view, colours); the
@@ -19,7 +19,7 @@
 import { defaultPalette, makePalette } from './quantize.js';
 import { FORMAT_NAMES, RGB565_TRANSPARENT, TRANSPARENT, VFMT_INDEXED8, VFMT_RGB565, argbToValue, rgb565ToArgb, toArgb } from './pixels.js';
 import { decodePng, encodePng } from './png.js';
-import { ANIM_LOOP, ANIM_PINGPONG, MAX_ENTRIES, MAX_FRAMES, MAX_TILES, animEntryAt, animPath, applyOrder, bankColours, dateText, fitName, moveOrder, newAnim, newProject, newSprite, newTileSet, paletteBytes, readRgfx, remapFrames, remapSprites, spriteBytes, textDate, tilesetBytes, writeRgfx } from './rgfx.js';
+import { ANIM_LOOP, ANIM_PINGPONG, MAX_ENTRIES, MAX_FRAMES, MAX_TILES, animEntryAt, animPath, applyOrder, bankColours, dateText, fitName, moveOrder, newAnim, newGraphics, newSprite, newTileSet, paletteBytes, readRgfx, remapFrames, remapSprites, spriteBytes, textDate, tilesetBytes, writeRgfx } from './rgfx.js';
 import { cutSheet, dedupeTiles, ellipsePoints, flipH, flipV, floodPoints, linePoints, rectPoints, resizeBuffer, rotate90, sheetOf, shiftWrap } from './draw.js';
 import { convertAsset, frameSheet, pictureFrames, pictureTiles, sheetPng, tileSheet } from './assets.js';
 
@@ -126,12 +126,12 @@ const formatNumber = (name) => FORMAT_NAMES.indexOf(name);
 function apiItem(p, kind, i) {
   const list = p[KIND_LISTS[kind]];
   if (list[i]) return list[i];
-  throw new Error(list.length ? `There is no ${KIND_WORDS[kind]} ${i}: the ${KIND_WORDS[kind]}s are 0 to ${list.length - 1}.` : `There is no ${KIND_WORDS[kind]} ${i}: the project has none.`);
+  throw new Error(list.length ? `There is no ${KIND_WORDS[kind]} ${i}: the ${KIND_WORDS[kind]}s are 0 to ${list.length - 1}.` : `There is no ${KIND_WORDS[kind]} ${i}: the graphics file has none.`);
 }
 function apiBank(p, n) {
   const b = bankColours(p, n);
   if (b) return b;
-  throw new Error(p.banks.length ? `There is no bank ${n}: the banks are ${p.palFirst} to ${p.palFirst + p.banks.length - 1}.` : `There is no bank ${n}: the project has no palette.`);
+  throw new Error(p.banks.length ? `There is no bank ${n}: the banks are ${p.palFirst} to ${p.palFirst + p.banks.length - 1}.` : `There is no bank ${n}: the graphics file has no palette.`);
 }
 function apiName(name, list, base) {
   if (name === undefined) {
@@ -142,10 +142,10 @@ function apiName(name, list, base) {
   if (fitName(name) !== name) throw new Error(`The name "${name}" is longer than 16 bytes of UTF-8.`);
   return name;
 }
-// The bank an INDEXED8 asset made now gets: the one asked for, the selected one, or the first; a default bank is added to a project without one.
+// The bank an INDEXED8 asset made now gets: the one asked for, the selected one, or the first; a default bank is added to a graphics file without one.
 function apiNewBank(p, ctx, bank) {
   if (!p.banks.length) {
-    if (bank !== undefined && bank !== 0) throw new Error(`There is no bank ${bank}: the project has no palette (leave bank out to add a default bank 0).`);
+    if (bank !== undefined && bank !== 0) throw new Error(`There is no bank ${bank}: the graphics file has no palette (leave bank out to add a default bank 0).`);
     p.palFirst = 0; p.banks = [defaultPalette()];
     return 0;
   }
@@ -199,10 +199,10 @@ export function pixelValue(format, bank, c, where = 'colour') {
   return argbToValue(format, argb, bank);
 }
 
-// ---------------------------------------------------------------- what the project holds
+// ---------------------------------------------------------------- what the graphics file holds
 
 const animTicks = (a) => animPath(a).reduce((n, k) => n + a.entries[k].ticks, 0);
-export function projectSummary(p, selection) {
+export function graphicsSummary(p, selection) {
   const users = (n) => [...p.tilesets, ...p.sprites].filter((a) => a.format === IDX && a.bank === n).length;
   return {
     name: p.name, author: p.auth, description: p.desc, licence: p.licn, version: p.tver, date: dateText(p.date),
@@ -407,14 +407,14 @@ const S_PATH = (description) => ({ type: 'string', description: `${description} 
 const T_PIXELS = 'Pixels are colour numbers (INDEXED8) or "#rrggbb" / "#rrggbbaa" / "transparent" (RGB565, ARGB8888).';
 
 export const API_TOOLS = [
-  // ---- the project
-  { name: 'getProject', title: 'Describe the project', readOnly: true,
-    description: 'Returns the project: its name, author, description, licence, version and date; the palette banks; every tile set (format, tile size in pixels, bank, number of tiles), sprite (format, width and height in pixels, bank, number of frames, origin) and animation (sprite, loop, ping-pong, entries of frame and ticks of 1/60 s); and what the editor has selected. Everything is numbered from 0.',
+  // ---- the graphics file
+  { name: 'getGraphics', title: 'Describe the graphics file', readOnly: true,
+    description: 'Returns the graphics file: its name, author, description, licence, version and date; the palette banks; every tile set (format, tile size in pixels, bank, number of tiles), sprite (format, width and height in pixels, bank, number of frames, origin) and animation (sprite, loop, ping-pong, entries of frame and ticks of 1/60 s); and what the editor has selected. Everything is numbered from 0.',
     inputSchema: sObj({}),
-    run: (input, { p, host }) => projectSummary(p, host.selection()) },
-  { name: 'setProjectInfo', title: 'Set the project\'s name and details', readOnly: false, idempotent: true,
-    description: 'Sets any of the project\'s metadata: name (64 bytes of UTF-8 at most), author (128), description (1024), licence (1024, an SPDX identifier such as "CC-BY-4.0" or free text), version (32) and date ("YYYY-MM-DD", "YYYY-MM" or "YYYY"; "" for none). Fields left out stay as they are.',
-    inputSchema: sObj({ name: sStr('The project\'s name.'), author: sStr('Who made it.'), description: sStr('What it is.'), licence: sStr('Its licence.'),
+    run: (input, { p, host }) => graphicsSummary(p, host.selection()) },
+  { name: 'setGraphicsInfo', title: 'Set the graphics file\'s name and details', readOnly: false, idempotent: true,
+    description: 'Sets any of the graphics file\'s metadata: name (64 bytes of UTF-8 at most), author (128), description (1024), licence (1024, an SPDX identifier such as "CC-BY-4.0" or free text), version (32) and date ("YYYY-MM-DD", "YYYY-MM" or "YYYY"; "" for none). Fields left out stay as they are.',
+    inputSchema: sObj({ name: sStr('The graphics file\'s name.'), author: sStr('Who made it.'), description: sStr('What it is.'), licence: sStr('Its licence.'),
       version: sStr('Its version, such as "1.0".'), date: sStr('Its date, "YYYY-MM-DD", "YYYY-MM" or "YYYY"; "" for none.') }),
     run(input, { p }) {
       for (const [k, f, max] of [['name', 'name', 64], ['author', 'auth', 128], ['description', 'desc', 1024], ['licence', 'licn', 1024], ['version', 'tver', 32]]) {
@@ -429,14 +429,14 @@ export const API_TOOLS = [
         if (input.date.trim() && !d) throw new Error(`date ${JSON.stringify(input.date)} is not "YYYY-MM-DD", "YYYY-MM" or "YYYY".`);
         p.date = d;
       }
-      return projectSummary(p);
+      return graphicsSummary(p);
     } },
-  { name: 'newProject', title: 'Start a new project', readOnly: false, destructive: true,
-    description: 'Replaces the project with a new one: the default palette in bank 0, one tile set of 16 tiles of 8 x 8 pixels and one sprite of 16 x 16 pixels, both INDEXED8. Undo brings the old one back.',
+  { name: 'newGraphics', title: 'Start a new graphics file', readOnly: false, destructive: true,
+    description: 'Replaces the graphics file with a new one: the default palette in bank 0, one tile set of 16 tiles of 8 x 8 pixels and one sprite of 16 x 16 pixels, both INDEXED8. Undo brings the old one back.',
     inputSchema: sObj({}),
-    run(input, { host }) { const p = newProject(); host.replace(p); if (host.files) host.files.opened = null; host.select({ kind: 'sprite', index: 0, frame: 0 }); return projectSummary(p); } },
+    run(input, { host }) { const p = newGraphics(); host.replace(p); if (host.files) host.files.opened = null; host.select({ kind: 'sprite', index: 0, frame: 0 }); return graphicsSummary(p); } },
   { name: 'select', title: 'Select what the editor shows', readOnly: false, idempotent: true,
-    description: 'Selects a tile set, sprite or animation in the editor, and the frame, tile, animation entry or palette bank shown. Fields left out stay as they are; changing kind or index starts at frame 0, tile 1 and entry 0. Does not change the project. Returns the selection.',
+    description: 'Selects a tile set, sprite or animation in the editor, and the frame, tile, animation entry or palette bank shown. Fields left out stay as they are; changing kind or index starts at frame 0, tile 1 and entry 0. Does not change the graphics file. Returns the selection.',
     inputSchema: sObj({ kind: sStr('What to select.', { enum: ['tileSet', 'sprite', 'animation'] }), index: sInt('Its number, from 0.', 0, 65535),
       frame: S_FRAME, tile: S_TILE, entry: sInt('The animation entry, from 0.', 0, 1023), bank: S_BANK }),
     bare: true,
@@ -512,7 +512,7 @@ export const API_TOOLS = [
     description: 'Sets the number of the file\'s first bank (usually 0); the other banks follow it, and the assets that use them move with them. The last bank must stay at 15 or below.',
     inputSchema: sObj({ first: sInt('The first bank\'s number, 0 to 15.', 0, 15) }, ['first']),
     run(input, { p, host }) {
-      if (!p.banks.length) throw new Error('The project has no palette.');
+      if (!p.banks.length) throw new Error('The graphics file has no palette.');
       if (input.first + p.banks.length > 16) throw new Error(`With ${p.banks.length} banks the first can be 0 to ${16 - p.banks.length}.`);
       const delta = input.first - p.palFirst;
       for (const a of [...p.tilesets, ...p.sprites]) if (a.bank >= p.palFirst && a.bank < p.palFirst + p.banks.length) a.bank += delta;
@@ -523,7 +523,7 @@ export const API_TOOLS = [
 
   // ---- sprites
   { name: 'addSprite', title: 'Add a sprite', readOnly: false,
-    description: 'Adds a sprite at the end of the list, with transparent frames, and selects it. Width and height are 1 to 256 pixels. An INDEXED8 sprite draws with a palette bank (the selected one if left out; a project without a palette gets the default bank 0). Returns its number.',
+    description: 'Adds a sprite at the end of the list, with transparent frames, and selects it. Width and height are 1 to 256 pixels. An INDEXED8 sprite draws with a palette bank (the selected one if left out; a graphics file without a palette gets the default bank 0). Returns its number.',
     inputSchema: sObj({ name: { ...S_NAME, description: 'Its name, 16 bytes of UTF-8 at most; "sprite" (numbered if taken) if left out.' },
       width: sInt('Width in pixels, 1 to 256.', 1, 256, 16), height: sInt('Height in pixels, 1 to 256.', 1, 256, 16),
       format: { ...S_FORMAT, default: 'INDEXED8' }, bank: S_BANK, frames: sInt('How many frames, 1 to 65535.', 1, MAX_FRAMES, 1),
@@ -554,7 +554,7 @@ export const API_TOOLS = [
       }
       if (input.originX !== undefined) s.ox = input.originX;
       if (input.originY !== undefined) s.oy = input.originY;
-      return projectSummary(p).sprites[input.sprite];
+      return graphicsSummary(p).sprites[input.sprite];
     } },
   { name: 'addFrame', title: 'Add a frame to a sprite', readOnly: false,
     description: 'Inserts a frame into a sprite: transparent, or a copy of one of its frames. Animations keep showing the same pictures (their frame numbers after the new one go up by one). Returns the new frame\'s number.',
@@ -624,7 +624,7 @@ export const API_TOOLS = [
         const n = input.tiles;
         t.tiles = n < t.tiles.length ? t.tiles.slice(0, n) : t.tiles.concat(Array.from({ length: n - t.tiles.length }, () => new Uint32Array(t.size * t.size).fill(TRANSPARENT[t.format])));
       }
-      return projectSummary(p).tileSets[input.tileSet];
+      return graphicsSummary(p).tileSets[input.tileSet];
     } },
   { name: 'dedupeTiles', title: 'Leave out repeated tiles', readOnly: false, idempotent: true,
     description: 'Leaves out every tile that equals an earlier one; the tiles after them move down, so tile numbers change. Returns how many were left out and map, the new number of each old tile.',
@@ -737,7 +737,7 @@ export const API_TOOLS = [
       if (input.entries) a.entries = checkEntries(p, a.sprite, input.entries);
       if (input.loop !== undefined) a.flags = input.loop ? a.flags | ANIM_LOOP : a.flags & ~ANIM_LOOP;
       if (input.pingPong !== undefined) a.flags = input.pingPong ? a.flags | ANIM_PINGPONG : a.flags & ~ANIM_PINGPONG;
-      return projectSummary(p).animations[input.animation];
+      return graphicsSummary(p).animations[input.animation];
     } },
   ...listTools('animation', 'Animation', S_ANIM),
   { name: 'animationAt', title: 'Which frame an animation shows at a time', readOnly: true,
@@ -749,22 +749,22 @@ export const API_TOOLS = [
     } },
 
   // ---- files
-  { name: 'saveRgfx', title: 'The project as a .rgfx file', readOnly: true,
-    description: 'Returns the project as a Minoarc graphics file (.rgfx), base64-encoded, with its size in bytes. It does not save to disk.',
+  { name: 'saveRgfx', title: 'The graphics file as .rgfx bytes', readOnly: true,
+    description: 'Returns the graphics file as a .rgfx file, base64-encoded, with its size in bytes. It does not save to disk.',
     inputSchema: sObj({}),
     run(input, { p, host }) {
-      const bytes = writeRgfx({ ...p, studio: host.studioState ? host.studioState() : p.studio });
+      const bytes = writeRgfx({ ...p, editor: host.editorState ? host.editorState() : p.editor });
       return { base64: bytesToBase64(bytes), bytes: bytes.length, name: (p.name || 'graphics').replace(/[^\w\- ]+/g, '').trim().replace(/ +/g, '_') + '.rgfx' };
     } },
   { name: 'openRgfx', title: 'Open a .rgfx file', readOnly: false, destructive: true,
-    description: 'Replaces the project with a Minoarc graphics file (.rgfx) given as base64 or a data URL. Undo brings the old project back. Returns the opened project.',
+    description: 'Replaces the graphics file with a .rgfx file given as base64 or a data URL. Undo brings the old graphics file back. Returns the opened graphics file.',
     inputSchema: sObj({ rgfx: sStr('The file, base64 or a data URL.') }, ['rgfx']),
     run(input, { host }) {
       const p = readRgfx(base64ToBytes(input.rgfx, 'rgfx'));
       host.replace(p);
       if (host.files) host.files.opened = null;
       host.select({ kind: p.sprites.length ? 'sprite' : 'tileSet', index: 0, frame: 0, tile: 1, bank: p.palFirst });
-      return projectSummary(p);
+      return graphicsSummary(p);
     } },
   { name: 'importPng', title: 'Import a PNG picture', readOnly: false,
     description: 'Cuts a PNG picture into frames or tiles, left to right then top to bottom, as Import PNG does. into: "newSprite" (frames of frameWidth x frameHeight pixels, or the picture split across x down; a strip of square frames if left out), "newTileSet" (tiles of tileSize), "sprite" (frames at the sprite\'s own size, added or with replace instead of its frames) or "tileSet" (tiles added, or with replace instead of tiles 1 on). INDEXED8 colours are matched to a bank (colours "bank") or a new bank of the picture\'s own colours is made (colours "new", new assets only); a palette PNG whose palette is the bank\'s keeps its colour numbers. skipEmpty leaves out wholly transparent tiles, dedupe repeated ones. Returns what was made.',
@@ -845,7 +845,7 @@ export const API_TOOLS = [
 
   // ---- files on disk (the MCP server)
   { name: 'openFile', title: 'Open a file', readOnly: false, files: true, destructive: true,
-    description: 'Opens a file inside the MCP server\'s root folder: a .rgfx file replaces the project (undo brings the old one back) and becomes the file saveFile writes to; a .png is imported into the project with the same options as importPng. Returns the project, or what was imported.',
+    description: 'Opens a file inside the MCP server\'s root folder: a .rgfx file replaces the graphics file (undo brings the old one back) and becomes the file saveFile writes to; a .png is imported into the graphics file with the same options as importPng. Returns the graphics file, or what was imported.',
     inputSchema: sObj({ path: { ...S_PATH('The .rgfx or .png file.'), fileOnly: undefined }, ...IMPORT_FIELDS }, ['path']),
     run(input, ctx) {
       const { host } = ctx;
@@ -857,14 +857,14 @@ export const API_TOOLS = [
       host.replace(p);
       host.select({ kind: p.sprites.length ? 'sprite' : 'tileSet', index: 0, frame: 0, tile: 1, bank: p.palFirst });
       host.files.opened = f.path;
-      return { path: f.path, ...projectSummary(p) };
+      return { path: f.path, ...graphicsSummary(p) };
     } },
-  { name: 'saveFile', title: 'Save the project to a file', readOnly: true, files: true, writesFiles: true, idempotent: true,
-    description: 'Writes the project as a .rgfx file inside the MCP server\'s root folder: to path, or to the file last opened or saved if path is left out. Only .rgfx files are written, so no other kind of file is overwritten. Returns the path and the size in bytes.',
+  { name: 'saveFile', title: 'Save the graphics file to disk', readOnly: true, files: true, writesFiles: true, idempotent: true,
+    description: 'Writes the graphics file as a .rgfx file inside the MCP server\'s root folder: to path, or to the file last opened or saved if path is left out. Only .rgfx files are written, so no other kind of file is overwritten. Returns the path and the size in bytes.',
     inputSchema: sObj({ path: { ...S_PATH('The .rgfx file; the one last opened or saved if left out.'), fileOnly: undefined } }),
     run(input, { p, host }) {
       const to = input.path ?? host.files.opened;
-      if (!to) throw new Error('path is required: the project was not opened from a file or saved yet.');
+      if (!to) throw new Error('path is required: the graphics file was not opened from a file or saved yet.');
       const r = host.files.write(to, writeRgfx(p), '.rgfx');
       host.files.opened = r.path;
       return r;
@@ -889,7 +889,7 @@ export const API_TOOLS = [
     description: 'Sets the editor\'s zoom (screen pixels a picture pixel, 1 to 64; 0 fits the picture to the window), the pixel grid, the tile grid and onion skin (the previous frame shown faintly). Returns the zoom in use and the settings.',
     inputSchema: sObj({ zoom: sInt('Screen pixels a picture pixel, 1 to 64; 0 to fit.', 0, 64), grid: sBool('The pixel grid.'), tileGrid: sBool('The tile grid.'), onion: sBool('Onion skin.') }) },
   { name: 'showPreview', title: 'Show a picture in a window', readOnly: false, page: true, bare: true,
-    description: 'Shows a picture in a preview window over the editor, for an agent that sees the page only in screenshots (renderPng returns the picture as data, which such an agent cannot look at): a sprite frame, or all its frames side by side; a tile, or the whole tile set as a sheet; or an animation, playing at the console\'s speed. The window follows changes to the project, can be dragged by its title and is closed with its x or close: true. Returns what it shows and its size in screen pixels.',
+    description: 'Shows a picture in a preview window over the editor, for an agent that sees the page only in screenshots (renderPng returns the picture as data, which such an agent cannot look at): a sprite frame, or all its frames side by side; a tile, or the whole tile set as a sheet; or an animation, playing at the console\'s speed. The window follows changes to the graphics file, can be dragged by its title and is closed with its x or close: true. Returns what it shows and its size in screen pixels.',
     inputSchema: sObj({ sprite: S_SPRITE, frame: S_FRAME, tileSet: S_TILESET, tile: S_TILE, animation: S_ANIM,
       scale: sInt('Each pixel drawn as scale x scale screen pixels, 1 to 32; 0 or left out fits the picture to about 480 x 360.', 0, 32, 0),
       close: sBool('Close the window instead.') }) },
@@ -930,14 +930,14 @@ const plainJson = (v) => JSON.parse(JSON.stringify(v));
 export const toolInfo = (t) => ({ name: t.name, title: t.title, description: t.description, inputSchema: t.inputSchema, readOnly: t.readOnly });
 
 // The API over a host: { version, app, tools, call(name, input), change(fn), and one method a tool }.
-// host: project(), replace(p), selection(), select({ kind, index, frame, tile, entry, bank }), snapshot(),
-// rollback(), changed(name), undo(), redo(), and optionally studioState() and files (the MCP server:
+// host: graphics(), replace(p), selection(), select({ kind, index, frame, tile, entry, bank }), snapshot(),
+// rollback(), changed(name), undo(), redo(), and optionally editorState() and files (the MCP server:
 // read(path, exts) -> { bytes, path }, write(path, bytes, ext) -> { path, bytes }, opened). pageRuns: what the page tools do, by name.
 export function makeApi(host, pageRuns = {}) {
   const tools = API_TOOLS.filter((t) => (!t.page || pageRuns[t.name]) && (!t.files || host.files))
     .map((t) => ({ ...t, inputSchema: forHost(t.inputSchema, !!host.files), ...(t.page && { run: pageRuns[t.name] }) }));
   const byName = new Map(tools.map((t) => [t.name, t]));
-  const api = { version: API_VERSION, app: 'studio', tools: tools.map(toolInfo) };
+  const api = { version: API_VERSION, app: 'sprites', tools: tools.map(toolInfo) };
   const wrap = (fn, name) => {
     host.snapshot();
     try { const r = fn(); host.changed(name); return r; } catch (e) { host.rollback(); throw e; }
@@ -946,7 +946,7 @@ export function makeApi(host, pageRuns = {}) {
     const t = byName.get(name);
     if (!t) throw new Error(`There is no tool "${name}". The tools are: ${[...byName.keys()].join(', ')}.`);
     const args = checkInput(t.inputSchema, input ?? {}, 'input');
-    const ctx = { p: host.project(), host };
+    const ctx = { p: host.graphics(), host };
     const r = t.readOnly || t.bare ? await t.run(args, ctx) : wrap(() => t.run(args, ctx), name);
     return plainJson(r && typeof r === 'object' && !Array.isArray(r) ? r : { result: r ?? null });
   };
@@ -956,20 +956,20 @@ export function makeApi(host, pageRuns = {}) {
   return api;
 }
 
-// A copy of the project for an undo step (the memory host): new lists and objects, the pixel arrays shared.
-const cloneProject = (p) => ({ ...p, banks: p.banks.slice(), tilesets: p.tilesets.map((t) => ({ ...t, tiles: t.tiles.slice() })),
+// A copy of the graphics file for an undo step (the memory host): new lists and objects, the pixel arrays shared.
+const cloneGraphics = (p) => ({ ...p, banks: p.banks.slice(), tilesets: p.tilesets.map((t) => ({ ...t, tiles: t.tiles.slice() })),
   sprites: p.sprites.map((s) => ({ ...s, frames: s.frames.slice() })), anims: p.anims.map((a) => ({ ...a, entries: a.entries.map((e) => ({ ...e })) })),
-  studio: { ...p.studio }, extra: p.extra.slice() });
+  editor: { ...p.editor }, extra: p.extra.slice() });
 
-// A host with the project in memory and its own undo steps: for Node scripts and the tests.
-export function memoryHost(project = newProject()) {
-  let p = project, sel = fixSelection(p, { kind: 'sprite', index: 0, frame: 0, tile: 1, entry: 0, bank: p.palFirst });
+// A host with the graphics file in memory and its own undo steps: for Node scripts and the tests.
+export function memoryHost(graphics = newGraphics()) {
+  let p = graphics, sel = fixSelection(p, { kind: 'sprite', index: 0, frame: 0, tile: 1, entry: 0, bank: p.palFirst });
   const undos = [], redos = [];
   let kept = [];
-  const step = () => ({ p: cloneProject(p), sel: { ...sel } });
+  const step = () => ({ p: cloneGraphics(p), sel: { ...sel } });
   const back = (from, to) => { const u = from.pop(); if (!u) return false; to.push(step()); p = u.p; sel = u.sel; return true; };
   return {
-    project: () => p, replace: (q) => { p = q; }, selection: () => ({ ...sel }),
+    graphics: () => p, replace: (q) => { p = q; }, selection: () => ({ ...sel }),
     select: (s) => {
       const fresh = (s.kind !== undefined && s.kind !== sel.kind) || (s.index !== undefined && s.index !== sel.index);
       if (fresh) Object.assign(sel, { frame: 0, tile: 1, entry: 0 });

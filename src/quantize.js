@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-// Palettes: the default bank of a new project, the nearest colour of a bank,
+// Palettes: the default bank of a new graphics file, the nearest colour of a bank,
 // true-colour pictures quantised to a bank (optionally with Floyd-Steinberg
 // dithering), and a bank made from a picture's colours (median cut when
 // there are more than fit).
@@ -109,7 +109,7 @@ export function medianCut(colours, n) {
   });
 }
 
-// The bank a new project starts with: 0 transparent, 1-16 greys from black
+// The bank a new graphics file starts with: 0 transparent, 1-16 greys from black
 // to white, 17-232 a 6 x 6 x 6 colour cube, 233-255 skin, earth, sky and
 // foliage shades the cube lacks.
 export const EXTRA_COLOURS = [

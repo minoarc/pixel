@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Convert a PNG into a Minoarc graphics file (.rgfx, the minoarc
 // repository's docs/graphics-format.md), as a tile set or as a sprite whose
-// frames are cut from a sprite sheet, with the same code the studio imports
+// frames are cut from a sprite sheet, with the same code the editor imports
 // pictures with (src/):
 //
 //     node converters/png2rgfx.js picture.png [-o out.rgfx] [--tile 8|16 | --sprite WxH]
@@ -75,7 +75,7 @@ function main(argv) {
   if (opt.into) {
     try { p = S.readRgfx(fs.readFileSync(opt.into)); } catch (e) { die(`${opt.into}: ${e.message}`); }
   } else {
-    p = S.newProject();
+    p = S.newGraphics();
     p.banks = []; p.tilesets = []; p.sprites = [];
     p.name = opt.name || path.basename(input, path.extname(input));
   }
