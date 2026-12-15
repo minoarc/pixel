@@ -1303,6 +1303,8 @@ const HELP_TABS = {
       bad input is refused with an error that names the field. A call that changes the project is one undo step, so Undo takes it back.
       Numbers count from 0, sizes are pixels, times are ticks of 1/60 s; INDEXED8 pixels are colour numbers, the other formats
       <code>"#rrggbb"</code>, <code>"#rrggbbaa"</code> or <code>"transparent"</code>. docs/api.md in the studio's repository describes every field.</p>
+    <p><b>Seeing the pictures:</b> <code>renderPng</code> returns a picture as data. An agent that sees the page only in screenshots
+      calls <code>showPreview</code> instead, which shows a sprite, a sheet or a playing animation in a window you can drag or close.</p>
     <p><b>MCP:</b> the studio's repository also has a local MCP server, <code>mcp/server.mjs</code>, with the same tools for Claude Code
       and other MCP clients, working on .rgfx files on disk (README, "Use with Claude Code").</p>
     <p><b>WebMCP:</b> ${minoarc.webmcp && minoarc.webmcp.form ? `${minoarc.webmcp.tools} tools are registered (${minoarc.webmcp.form}), so an AI agent in this browser can use them.`
@@ -1599,11 +1601,91 @@ const PAGE_RUNS = {
     store();
     return { zoom: ui.zoom, grid: ui.grid, tileGrid: ui.tileGrid, onion: ui.onion };
   },
+  showPreview(input) { return showPreview(input); },
   captureView() {
     renderCanvas();
     return { dataUrl: view.toDataURL('image/png'), width: view.width, height: view.height };
   },
 };
+// ---------------------------------------------------------------- the preview window (showPreview)
+// A picture in a window over the editor, for agents that see the page only in screenshots. It is
+// drawn by renderPng, so it shows exactly what renderPng returns, and follows the project as it changes.
+const apv = { spec: null, key: '', start: 0, busy: false, frame: 0 };
+function apvWhat(s) {
+  const n = (list, i) => (list[i] && list[i].name ? ` ${list[i].name}` : '');
+  if (s.animation !== undefined) return `animation ${s.animation}${n(P.anims, s.animation)}`;
+  if (s.tileSet !== undefined) return `tile set ${s.tileSet}${n(P.tilesets, s.tileSet)}${s.tile !== undefined ? `, tile ${s.tile}` : ', all tiles'}`;
+  return `sprite ${s.sprite}${n(P.sprites, s.sprite)}${s.frame !== undefined ? `, frame ${s.frame}` : ', all frames'}`;
+}
+async function apvDraw(input) {
+  const r = await minoarc.renderPng({ ...input, scale: 1 }), png = S.decodePng(S.base64ToBytes(r.dataUrl));
+  const cv = $('apv-cv'), s = apv.spec, scale = s.scale || Math.max(1, Math.min(32, Math.floor(Math.min(480 / png.width, 360 / png.height))));
+  if (cv.width !== png.width) cv.width = png.width;
+  if (cv.height !== png.height) cv.height = png.height;
+  const c = cv.getContext('2d'), img = c.createImageData(png.width, png.height), d = new Uint32Array(img.data.buffer);
+  for (let i = 0; i < d.length; i++) d[i] = abgr(png.argb[i]);
+  c.putImageData(img, 0, 0);
+  cv.style.width = png.width * scale + 'px'; cv.style.height = png.height * scale + 'px';
+  return { r, w: png.width, h: png.height, scale };
+}
+async function showPreview(input) {
+  const { scale, close, ...pic } = input;
+  if (close) { apv.spec = null; $('apv').hidden = true; return { open: false }; }
+  const prev = apv.spec;
+  apv.spec = { pic, scale, what: apvWhat(pic) };
+  let d;
+  try { d = await apvDraw(pic); } catch (e) { apv.spec = prev; throw e; }
+  apv.key = `${version}:${d.r.frame ?? ''}`; apv.start = performance.now();
+  $('apv-title').textContent = `Preview: ${apv.spec.what}`;
+  $('apv').hidden = false;
+  apvInfo({ ...d.r, tick: 0 });
+  requestAnimationFrame(apvTick);
+  return { open: true, shows: apv.spec.what, width: d.w * d.scale, height: d.h * d.scale, scale: d.scale };
+}
+function apvInfo(r) {
+  const s = apv.spec, cv = $('apv-cv');
+  $('apv-info').textContent = s.pic.animation !== undefined ? `tick ${r.tick} · entry ${r.entry} · frame ${r.frame}`
+    : `${cv.width} × ${cv.height} px · ×${parseInt(cv.style.width, 10) / cv.width}`;
+}
+// Redraws when the project changes, and plays an animation; runs only while the window is open.
+async function apvTick(now) {
+  const s = apv.spec;
+  if (!s || $('apv').hidden) return;
+  if (!apv.busy) {
+    const tick = s.pic.animation !== undefined ? Math.floor((now - apv.start) * 60 / 1000) : undefined;
+    apv.busy = true;
+    try {
+      let r = null;
+      if (tick !== undefined) {
+        const an = P.anims[s.pic.animation];
+        if (!an || !an.entries.length) throw new Error(`There is no animation ${s.pic.animation} with entries any more.`);
+        const { entry } = S.animEntryAt(an, tick);
+        r = { tick, entry, frame: an.entries[entry].frame };
+      }
+      const key = `${version}:${r ? r.frame : ''}`;
+      if (key !== apv.key) { apv.key = key; await apvDraw(r ? { ...s.pic, tick } : s.pic); }
+      apvInfo(r || {});
+    } catch (e) { $('apv-info').textContent = e.message; }
+    apv.busy = false;
+  }
+  requestAnimationFrame(apvTick);
+}
+$('apv-x').onclick = () => { apv.spec = null; $('apv').hidden = true; };
+// Dragged by its title bar, kept inside the window.
+$('apv-bar').addEventListener('pointerdown', (e) => {
+  if (e.target.closest('button')) return;
+  const el = $('apv'), r = el.getBoundingClientRect(), dx = e.clientX - r.left, dy = e.clientY - r.top;
+  $('apv-bar').setPointerCapture(e.pointerId);
+  const move = (ev) => {
+    el.style.right = 'auto';
+    el.style.left = clamp(ev.clientX - dx, 0, innerWidth - 60) + 'px';
+    el.style.top = clamp(ev.clientY - dy, 0, innerHeight - 30) + 'px';
+  };
+  const up = () => { $('apv-bar').removeEventListener('pointermove', move); $('apv-bar').removeEventListener('pointerup', up); };
+  $('apv-bar').addEventListener('pointermove', move);
+  $('apv-bar').addEventListener('pointerup', up);
+});
+
 const minoarc = S.makeApi(pageHost, PAGE_RUNS);
 minoarc.webmcp = { form: null, tools: 0 };
 // document.minoarc is shared by the Minoarc pages (the tracker adds its own): made if missing, never replaced.

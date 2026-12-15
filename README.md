@@ -120,6 +120,11 @@ const { dataUrl } = await m.renderPng({ animation: 0, tick: 12, scale: 8 });
 const { base64 } = await m.saveRgfx();       // the .rgfx file
 ```
 
+An agent that sees the page only in screenshots cannot look at the data URL
+`renderPng` returns; `showPreview` shows the same pictures (a sprite, a
+sheet, or an animation playing) in a window over the editor that follows
+the project, can be dragged by its title and is closed with its ×.
+
 `m.tools` lists each tool's name, title, description, JSON Schema of its
 input and whether it only reads; `m.call(name, input)` calls one by name.
 Numbers count from 0; sizes and coordinates are pixels, times ticks of
@@ -181,6 +186,7 @@ same tools on a project in memory.
 - `setTool`: Pick a drawing tool (page only)
 - `setDrawColours`: Set the drawing colours (page only)
 - `setView`: Zoom and grids (page only)
+- `showPreview`: Show a picture in a window (page only)
 - `captureView`: A picture of the editor's canvas (page only)
 <!-- /tools -->
 
