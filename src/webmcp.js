@@ -12,7 +12,18 @@
 // Each tool calls the API method of the same name, so a WebMCP call is
 // checked, undone and redrawn like every other call.
 
-const webmcpResult = (r) => ({ content: [{ type: 'text', text: JSON.stringify(r) }] });
+const PNG_DATA_URL = 'data:image/png;base64,';
+
+// A tool's result as MCP content, for WebMCP and the MCP server (mcp/server.mjs): a picture
+// (renderPng, exportPng, captureView) as an image item the model sees, rather than a data URL
+// in text it cannot look at; the rest as JSON text and structured content.
+export function mcpContent(r) {
+  if (r && typeof r.dataUrl === 'string' && r.dataUrl.startsWith(PNG_DATA_URL)) {
+    const { dataUrl, ...rest } = r;
+    return { content: [{ type: 'image', data: dataUrl.slice(PNG_DATA_URL.length), mimeType: 'image/png' }, { type: 'text', text: JSON.stringify(rest) }], structuredContent: rest };
+  }
+  return { content: [{ type: 'text', text: JSON.stringify(r) }], structuredContent: r };
+}
 const webmcpError = (e) => ({ content: [{ type: 'text', text: e && e.message ? e.message : String(e) }], isError: true });
 
 // Registers the API's tools. scope: { window, navigator, document } (the page's globals).
@@ -34,7 +45,7 @@ export function registerWebMcp(api, scope) {
   const mc = nav.modelContext || doc.modelContext || win.modelContext;
   const mcpTool = (t) => ({
     name: t.name, title: t.title, description: t.description, inputSchema: t.inputSchema, annotations: { readOnlyHint: t.readOnly },
-    execute: async (input) => { try { return webmcpResult(await call(t)(input)); } catch (e) { return webmcpError(e); } },
+    execute: async (input) => { try { return mcpContent(await call(t)(input)); } catch (e) { return webmcpError(e); } },
   });
   if (mc && typeof mc.registerTool === 'function') {
     const handles = api.tools.map((t) => mc.registerTool(mcpTool(t)));
