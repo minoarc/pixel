@@ -41,6 +41,12 @@
   button:hover:not(:disabled) { border-color: var(--accent); }
   button:disabled { opacity: .45; cursor: default; }
   button.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-text); }
+  button.add { border-color: var(--ok); color: var(--ok); }
+  button.edit { border-color: var(--inst); color: var(--inst); }
+  button.del { border-color: var(--warn); color: var(--warn); }
+  button.add.primary { background: var(--ok); color: var(--accent-text); }
+  button.del.primary { background: var(--warn); color: var(--accent-text); }
+  button.edit.primary { background: var(--inst); color: var(--accent-text); }
   input, select, textarea { padding: 3px 6px; }
   input:focus, select:focus, textarea:focus { outline: none; border-color: var(--cur); }
   input[type=number] { width: 64px; font-family: var(--mono); }
