@@ -96,6 +96,12 @@
   .thumb canvas.px { width: 48px; height: 48px; object-fit: contain; }
   .anim-ed { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 12px; align-items: start; }
   .entries { font-size: 13px; }
+  /* An animation: only the entry list scrolls; its buttons and the preview stay in place. */
+  #strip.anim { overflow: hidden; }
+  #strip.anim .anim-ed { height: 100%; grid-template-rows: minmax(0, 1fr); }
+  #strip.anim .preview { overflow: hidden; }
+  .anim-list { display: flex; flex-direction: column; height: 100%; min-height: 0; }
+  .anim-list .entries { flex: 1; min-height: 0; overflow: auto; }
   .entry { display: flex; gap: 6px; align-items: center; padding: 2px 4px; border-radius: 6px; cursor: pointer; }
   .entry.sel { background: var(--curcell); }
   .entry .n { font: 12px var(--mono); color: var(--faint); width: 26px; }

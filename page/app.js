@@ -941,8 +941,18 @@ function drawPixels(cv, buf, w, h, fmt, bank) {
 }
 let stripTimer = 0;
 function renderStripSoon() { clearTimeout(stripTimer); stripTimer = setTimeout(renderStrip, 150); }
+// Scroll a list so its selected row shows, moving it no further than needed. Only the list
+// moves: scrollIntoView would also scroll the strip, which is meant to stay put.
+function showRow(list, row) {
+  if (!list || !row) return;
+  const top = row.offsetTop - list.offsetTop, bottom = top + row.offsetHeight;
+  if (top < list.scrollTop) list.scrollTop = top;
+  else if (bottom > list.scrollTop + list.clientHeight) list.scrollTop = bottom - list.clientHeight;
+}
 function renderStrip() {
   const el = $('strip'), a = asset();
+  const oldList = el.querySelector('.entries'), listTop = oldList ? oldList.scrollTop : 0;
+  el.classList.remove('anim');
   if (ui.kind === 'tileset' && a) {
     const t = ui.tile;
     el.innerHTML = `<div class="anim-ed"><div class="help">Tile <b>${t}</b> of ${a.tiles.length} (${a.size} × ${a.size}${t === 0 ? ', never drawn' : ''}).
@@ -967,13 +977,17 @@ function renderStrip() {
   const an = curAnim();
   if (an && a) {
     const opts = (f) => a.frames.map((_, i) => `<option value="${i}"${i === f ? ' selected' : ''}>frame ${i}</option>`).join('');
-    el.innerHTML = `<div class="anim-ed"><div>
+    el.classList.add('anim');
+    el.innerHTML = `<div class="anim-ed"><div class="anim-list">
       <div class="row"><button data-s="eadd" title="An entry after this one, showing the same frame">Add entry</button><button data-s="edel">Delete</button>
         <button data-s="eup">↑</button><button data-s="edown">↓</button><span class="mono">ticks are 1/60 s</span></div>
       <div class="entries">${an.entries.map((en, k) => `<div class="entry${k === ui.entry ? ' sel' : ''}" data-k="${k}"><span class="n">${k}</span>
         <select data-e="frame">${opts(en.frame)}</select><input type="number" data-e="ticks" min="1" max="65535" value="${en.ticks}"> <span class="ms">ticks · ${Math.round(en.ticks * 1000 / 60)} ms</span></div>`).join('')}</div></div>
       <div class="preview"><canvas id="pv" class="px"></canvas><div class="row"><button data-s="play" id="pv-play" title="Space"></button><button data-s="restart">⏮ Start</button></div>
         <div class="mono" id="pv-info"></div></div></div>`;
+    const list = el.querySelector('.entries');
+    list.scrollTop = listTop;
+    showRow(list, list.querySelector('.entry.sel'));
     pv.key = '';
     pvKick();
     return;
@@ -1065,7 +1079,8 @@ function pvFrame(now) {
   if (key !== pv.key) {
     pv.key = key;
     drawPixels(cv, s.frames[f], s.w, s.h, s.format, S.bankColours(P, s.bank));
-    const scale = Math.max(1, Math.floor(Math.min(160 / s.w, 120 / s.h)));
+    // At most 88 px high, so the picture, its buttons and the tick line fit the strip unscrolled.
+    const fit = Math.min(160 / s.w, 88 / s.h), scale = fit >= 1 ? Math.floor(fit) : fit;
     cv.style.width = s.w * scale + 'px'; cv.style.height = s.h * scale + 'px';
   }
   $('pv-info').textContent = `tick ${pv.tick} · entry ${entry} · frame ${f}${done ? ' · stopped' : ''}`;
