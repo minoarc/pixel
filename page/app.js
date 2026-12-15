@@ -1081,43 +1081,106 @@ $('a-ok').onclick = () => $('ask').close('ok');
 $('a-cancel').onclick = () => $('ask').close();
 
 // Import a picture: its tiles or frames into this asset, or a new one.
+// The preview shows the cut: one box per tile or frame, numbered in import order.
 let importing = null;
+// The frame size a sheet most likely has: square frames along a strip, else the whole picture.
+function guessFrame(pw, ph) {
+  if (pw % ph === 0 && ph <= 256) return [ph, ph];
+  if (ph % pw === 0 && pw <= 256) return [pw, pw];
+  if (pw <= 256 && ph <= 256) return [pw, ph];
+  const fit = (n) => { for (let d = 256; d >= 8; d--) if (n % d === 0) return d; return Math.min(n, 256); };
+  return [fit(pw), fit(ph)];
+}
 function openImport(pic, name) {
   importing = { pic, name };
   const a = asset(), base = S.fitName(name.replace(/\.[^.]*$/, ''));
-  $('i-what').textContent = `${name}: ${pic.width} × ${pic.height}${pic.palette ? `, a palette PNG of ${pic.palette.length} colours` : ''}.`;
+  const [gw, gh] = importing.guess = guessFrame(pic.width, pic.height);
+  $('i-what').textContent = `${name}: ${pic.width} × ${pic.height} pixels${pic.palette ? `, a palette PNG of ${pic.palette.length} colours` : ''}.`;
   const t = [];
   if (ui.kind === 'tileset' && a) t.push(['tiles-add', `tile set "${a.name}": add its tiles`], ['tiles-replace', `tile set "${a.name}": replace tiles 1 on`]);
-  if (ui.kind !== 'tileset' && a) t.push(['sprite-add', `sprite "${a.name}": add frames`], ['sprite-replace', `sprite "${a.name}": replace its frames`]);
-  t.push(['tiles-new', `a new tile set "${base}"`], ['sprite-new', `a new sprite "${base}"`]);
+  if (ui.kind !== 'tileset' && a) t.push(['sprite-add', `sprite "${a.name}" (${a.w} × ${a.h}): add frames`], ['sprite-replace', `sprite "${a.name}" (${a.w} × ${a.h}): replace its frames`]);
+  t.push(['sprite-new', `a new sprite "${base}"`], ['tiles-new', `a new tile set "${base}"`]);
   $('i-target').innerHTML = t.map(([v, n]) => `<option value="${v}">${esc(n)}</option>`).join('');
-  $('i-fw').value = a && a.frames ? a.w : Math.min(pic.width, 256);
-  $('i-fh').value = a && a.frames ? a.h : Math.min(pic.height, 256);
+  // Into the selected sprite only when the picture fits its size; otherwise a new sprite of the guessed size.
+  if (ui.kind !== 'tileset' && a && (a.w !== gw || a.h !== gh)) $('i-target').value = 'sprite-new';
+  $('i-fw').value = gw; $('i-fh').value = gh;
   $('i-size').value = a && a.tiles ? a.size : 8;
   $('i-format').value = a ? a.format : IDX;
   const cv = $('i-prev');
   drawPixels(cv, Uint32Array.from(pic.argb), pic.width, pic.height, S.VFMT_ARGB8888, null);
-  const sc = Math.max(1, Math.floor(Math.min(200 / pic.width, 160 / pic.height)));
-  cv.style.width = Math.min(200, pic.width * sc) + 'px'; cv.style.height = 'auto';
+  const sc = Math.min(8, 680 / pic.width, 260 / pic.height), z = sc >= 1 ? Math.floor(sc) : sc;
+  importing.z = z;
+  cv.style.width = pic.width * z + 'px'; cv.style.height = pic.height * z + 'px';
   importOptions();
   $('import').showModal();
+}
+// The piece size and the pieces across and down for the current choices.
+function importCut() {
+  const { pic } = importing, tg = $('i-target').value, isNew = tg.endsWith('new'), a = asset();
+  if (tg.startsWith('tiles')) { const n = isNew ? +$('i-size').value : a.size; return { tiles: true, w: n, h: n }; }
+  const w = tg === 'sprite-new' ? clamp(+$('i-fw').value | 0, 1, 256) : a.w;
+  const h = tg === 'sprite-new' ? clamp(+$('i-fh').value | 0, 1, 256) : a.h;
+  return { tiles: false, w, h, nx: Math.ceil(pic.width / w), ny: Math.ceil(pic.height / h) };
 }
 function importOptions() {
   const tg = $('i-target').value, isNew = tg.endsWith('new'), tiles = tg.startsWith('tiles'), a = asset();
   const fmt = isNew ? +$('i-format').value : a.format;
+  for (const el of document.querySelectorAll('#import .r-tiles')) el.hidden = !tiles;
+  for (const el of document.querySelectorAll('#import .r-frames')) el.hidden = tiles;
   $('i-size').disabled = !(tiles && isNew);
-  $('i-fw').disabled = $('i-fh').disabled = !(tg === 'sprite-new');
+  $('i-fw').disabled = $('i-fh').disabled = $('i-nx').disabled = $('i-ny').disabled = tg !== 'sprite-new';
   $('i-format').disabled = !isNew;
-  $('i-skip').disabled = $('i-dedupe').disabled = !tiles;
   const bankNo = isNew ? firstBank() : a.bank;
   const room = P.banks.length === 0 || P.palFirst + P.banks.length < 16;
+  const was = $('i-colours').value;
   $('i-colours').innerHTML = (P.banks.length ? `<option value="bank">matched to bank ${bankNo}</option>` : '') +
     (isNew && room ? `<option value="new">a new bank of the picture's colours</option>` : '');
   $('i-colours').disabled = fmt !== IDX;
-  if (isNew && room && (importing.pic.palette || !P.banks.length)) $('i-colours').value = 'new';
+  if ([...$('i-colours').options].some((o) => o.value === was)) $('i-colours').value = was;
+  else if (isNew && room && (importing.pic.palette || !P.banks.length)) $('i-colours').value = 'new';
   $('i-note').textContent = fmt === IDX ? '' : `${S.FORMAT_NAMES[fmt]} keeps the colours directly; alpha below 128 is transparent.`;
+  importPreview();
+}
+// The cut drawn over the picture, and in words.
+function importPreview() {
+  const { pic, z, guess } = importing, c = importCut(), tg = $('i-target').value;
+  if (!c.tiles && tg !== 'sprite-new') { $('i-fw').value = c.w; $('i-fh').value = c.h; }
+  const nx = Math.ceil(pic.width / c.w), ny = Math.ceil(pic.height / c.h), n = nx * ny;
+  if (!c.tiles) { $('i-nx').value = nx; $('i-ny').value = ny; }
+  const cv = $('i-grid'), W = Math.round(pic.width * z), H = Math.round(pic.height * z), dpr = window.devicePixelRatio || 1;
+  cv.width = W * dpr; cv.height = H * dpr; cv.style.width = W + 'px'; cv.style.height = H + 'px';
+  const g = cv.getContext('2d'), css = getComputedStyle(document.documentElement);
+  g.scale(dpr, dpr);
+  g.strokeStyle = css.getPropertyValue('--cur').trim(); g.lineWidth = 1;
+  g.beginPath();
+  for (let i = 0; i <= nx; i++) { const x = Math.min(i * c.w * z, W - 0.5) + 0.5; g.moveTo(x, 0); g.lineTo(x, H); }
+  for (let j = 0; j <= ny; j++) { const y = Math.min(j * c.h * z, H - 0.5) + 0.5; g.moveTo(0, y); g.lineTo(W, y); }
+  g.stroke();
+  const bw = c.w * z, bh = c.h * z;
+  if (n <= 400 && bw >= 24 && bh >= 14) {
+    g.font = `${Math.min(12, Math.floor(bh / 2))}px ui-monospace, Menlo, monospace`; g.textBaseline = 'top';
+    for (let k = 0; k < n; k++) {
+      const x = (k % nx) * bw + 2, y = Math.floor(k / nx) * bh + 2, label = String(k + (tg === 'tiles-replace' ? 1 : 0));
+      g.fillStyle = 'rgba(7,4,15,0.75)'; g.fillRect(x, y, g.measureText(label).width + 4, Math.min(12, Math.floor(bh / 2)) + 2);
+      g.fillStyle = css.getPropertyValue('--cur').trim(); g.fillText(label, x + 2, y + 1);
+    }
+  }
+  const what = c.tiles ? 'tile' : 'frame', plural = n === 1 ? what : what + 's';
+  let line = `Cuts into ${n} ${plural} of ${c.w} × ${c.h}: ${nx} across × ${ny} down, numbered left to right, then top to bottom.`;
+  if (pic.width % c.w || pic.height % c.h) line += ` The picture is not a whole number of ${what}s, so the last ones are filled out with transparent pixels.`;
+  if (c.tiles && ($('i-skip').checked || $('i-dedupe').checked)) line += ' Empty or repeated tiles are then left out.';
+  if (!c.tiles && n > S.MAX_FRAMES) line += ` Only the first ${S.MAX_FRAMES} are kept.`;
+  $('i-cut').textContent = line;
+  const [gw, gh] = guess;
+  $('i-warn').textContent = !c.tiles && tg !== 'sprite-new' && (c.w !== gw || c.h !== gh)
+    ? `The sprite's frames are ${c.w} × ${c.h}, so that is the size the picture is cut into. The picture looks like ${gw} × ${gh} frames: choose "a new sprite" to keep that size.`
+    : '';
 }
 for (const id of ['i-target', 'i-format']) $(id).addEventListener('change', importOptions);
+for (const id of ['i-size', 'i-fw', 'i-fh', 'i-skip', 'i-dedupe']) $(id).addEventListener('input', importPreview);
+// Across and down set the frame size to fit the picture.
+$('i-nx').addEventListener('input', () => { const v = +$('i-nx').value | 0; if (v > 0) { $('i-fw').value = clamp(Math.ceil(importing.pic.width / v), 1, 256); importPreview(); } });
+$('i-ny').addEventListener('input', () => { const v = +$('i-ny').value | 0; if (v > 0) { $('i-fh').value = clamp(Math.ceil(importing.pic.height / v), 1, 256); importPreview(); } });
 $('i-cancel').onclick = () => $('import').close();
 $('i-ok').onclick = () => {
   const { pic, name } = importing, tg = $('i-target').value, isNew = tg.endsWith('new'), tiles = tg.startsWith('tiles');
@@ -1227,7 +1290,7 @@ const HELP_TABS = {
     <p><b>Sprites</b> are 1-256 pixels each way, with up to 65535 frames of that size; the strip below the canvas adds, copies,
       deletes and moves frames, and animations keep showing the same pictures. <b>Animations</b> show a sprite's frames in entries,
       each for a number of ticks (1/60 s), looping, ping-pong, or stopping on the last; the preview plays them at that speed.</p>
-    <p><b>Import PNG</b> cuts a picture into tiles (left to right, top to bottom) or frames, into the selected asset or a new one;
+    <p><b>Import PNG</b> cuts a picture into tiles or frames, left to right, then top to bottom; the preview draws the cut and numbers each piece. A strip of square frames is cut into squares; for frames of another size, set the frame size, or the frames across and down. Adding to a sprite cuts at the sprite's own size. Pieces go into the selected asset or a new one;
       for INDEXED8 the colours are matched to a bank, or a new bank is made of the picture's own colours. A palette PNG of
       the bank keeps its colour numbers exactly. <b>Export</b> writes sheets as PNG and the raw bytes a game copies to video memory.</p>`,
   Files: () => `
