@@ -2,7 +2,8 @@
 // Minoarc graphics: the library of the studio (page/index.html) and the
 // converters. The chunk container, the console's pixel formats, palettes
 // and quantisation, PNG reading and writing, .rgfx files (palettes, tile
-// sets, sprites and animations), pictures and sheets.
+// sets, sprites and animations), pictures and sheets; the studio's functions
+// as tools for scripts and AI agents (api.js), and offered through WebMCP.
 //
 // The modules of src/ as one object: `import STUDIO from` this file (Node),
 // or the page's inlined copy (scripts/build.mjs), which sets globalThis.STUDIO.
@@ -16,6 +17,8 @@ import { decodePng, encodePng, isPng } from './png.js';
 import { ANIM_LOOP, ANIM_PINGPONG, MAX_ENTRIES, MAX_FRAMES, MAX_SPRITE, MAX_TILES, NAME_BYTES, RGFX_DVER, STUDIO_TAG, animEntryAt, animPath, applyOrder, bankColours, checkProject, dateText, fitName, moveOrder, newAnim, newProject, newSprite, newTileSet, paletteBytes, readRgfx, remapFrames, remapSprites, spriteBytes, textDate, tilesetBytes, writeRgfx } from './rgfx.js';
 import { allOf, cropBuffer, cutSheet, dedupeTiles, ellipsePoints, flipH, flipV, floodPoints, linePoints, rectPoints, resizeBuffer, rotate90, sameBuffer, sheetOf, shiftWrap } from './draw.js';
 import { TILE_SHEET_COLS, convertAsset, frameSheet, pictureFrames, pictureTiles, pictureValues, sheetPng, tileSheet } from './assets.js';
+import { API_TOOLS, API_VERSION, base64ToBytes, bytesToBase64, checkInput, colourHex, fixSelection, guessFrame, importPicture, makeApi, memoryHost, parseColour, pixelJson, pixelValue, projectSummary, retileSet, toolInfo } from './api.js';
+import { registerWebMcp } from './webmcp.js';
 
 const STUDIO = {
   FormatError, bytesText, concatBytes, crc32, readChunks, textBytes, writeChunks,
@@ -29,5 +32,8 @@ const STUDIO = {
   allOf, cropBuffer, cutSheet, dedupeTiles, ellipsePoints, flipH, flipV, floodPoints, linePoints, rectPoints, resizeBuffer, rotate90,
   sameBuffer, sheetOf, shiftWrap,
   TILE_SHEET_COLS, convertAsset, frameSheet, pictureFrames, pictureTiles, pictureValues, sheetPng, tileSheet,
+  API_TOOLS, API_VERSION, base64ToBytes, bytesToBase64, checkInput, colourHex, fixSelection, guessFrame, importPicture, makeApi, memoryHost,
+  parseColour, pixelJson, pixelValue, projectSummary, retileSet, toolInfo,
+  registerWebMcp,
 };
 export default STUDIO;

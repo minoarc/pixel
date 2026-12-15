@@ -749,10 +749,8 @@ async function setProp(f, input) {
     if (!(await ask(`Make the tiles ${v} × ${v}?`, v === 16 ? 'The tiles after tile 0 are joined four by four: tiles 1-4 become tile 1 (top left, top right, bottom left, bottom right), 5-8 tile 2, and so on.'
       : 'Each tile after tile 0 is cut into four: top left, top right, bottom left, bottom right.', { ok: 'Change' }))) return renderProps();
     snapshot();
-    const sheet = S.sheetOf(a.tiles.slice(1), a.size, a.size, a.size === 8 ? 2 : 1, T[a.format]);
-    const pieces = a.tiles.length > 1 ? S.cutSheet(sheet.buf, sheet.w, sheet.h, v, v, T[a.format]) : [];
-    a.tiles = [new Uint32Array(v * v).fill(T[a.format]), ...pieces];
-    a.size = v; ui.zoom = 0;
+    try { S.retileSet(a, v); } catch (e) { undoStack.pop(); status(e.message, true); return renderProps(); }
+    ui.zoom = 0;
   } else if (f === 'count') {
     const n = clamp(v | 0, 1, S.MAX_TILES);
     if (n === a.tiles.length) return renderProps();
@@ -1083,18 +1081,10 @@ $('a-cancel').onclick = () => $('ask').close();
 // Import a picture: its tiles or frames into this asset, or a new one.
 // The preview shows the cut: one box per tile or frame, numbered in import order.
 let importing = null;
-// The frame size a sheet most likely has: square frames along a strip, else the whole picture.
-function guessFrame(pw, ph) {
-  if (pw % ph === 0 && ph <= 256) return [ph, ph];
-  if (ph % pw === 0 && pw <= 256) return [pw, pw];
-  if (pw <= 256 && ph <= 256) return [pw, ph];
-  const fit = (n) => { for (let d = 256; d >= 8; d--) if (n % d === 0) return d; return Math.min(n, 256); };
-  return [fit(pw), fit(ph)];
-}
 function openImport(pic, name) {
   importing = { pic, name };
   const a = asset(), base = S.fitName(name.replace(/\.[^.]*$/, ''));
-  const [gw, gh] = importing.guess = guessFrame(pic.width, pic.height);
+  const [gw, gh] = importing.guess = S.guessFrame(pic.width, pic.height);
   $('i-what').textContent = `${name}: ${pic.width} × ${pic.height} pixels${pic.palette ? `, a palette PNG of ${pic.palette.length} colours` : ''}.`;
   const t = [];
   if (ui.kind === 'tileset' && a) t.push(['tiles-add', `tile set "${a.name}": add its tiles`], ['tiles-replace', `tile set "${a.name}": replace tiles 1 on`]);
@@ -1184,43 +1174,21 @@ $('i-ny').addEventListener('input', () => { const v = +$('i-ny').value | 0; if (
 $('i-cancel').onclick = () => $('import').close();
 $('i-ok').onclick = () => {
   const { pic, name } = importing, tg = $('i-target').value, isNew = tg.endsWith('new'), tiles = tg.startsWith('tiles');
-  const dither = $('i-dither').checked;
-  let a = isNew ? null : asset();
-  const fmt = isNew ? +$('i-format').value : a.format;
-  snapshot();
-  let bankNo = isNew ? firstBank() : a.bank;
-  if (fmt === IDX && (!P.banks.length || $('i-colours').value === 'new')) {
-    const b = S.makePalette(pic.argb, { order: pic.palette ? Array.from(pic.palette) : [] });
-    if (!P.banks.length) { P.palFirst = 0; P.banks = [b]; } else P.banks.push(b);
-    bankNo = P.palFirst + P.banks.length - 1;
-  }
-  const bank = S.bankColours(P, bankNo), base = S.fitName(name.replace(/\.[^.]*$/, ''));
-  let added;
-  if (tiles) {
-    const size = isNew ? +$('i-size').value : a.size;
-    let pieces = S.pictureTiles(pic, size, fmt, bank, { dither, skipEmpty: $('i-skip').checked });
-    if (isNew) { a = S.newTileSet(uniqueName(base, P.tilesets), { format: fmt, size, bank: fmt === IDX ? bankNo : 0, count: 1 }); P.tilesets.push(a); }
-    a.tiles = tg === 'tiles-replace' ? [a.tiles[0], ...pieces] : a.tiles.concat(pieces);
-    if ($('i-dedupe').checked) a.tiles = S.dedupeTiles(a.tiles).tiles;
-    if (a.tiles.length > S.MAX_TILES) { a.tiles = a.tiles.slice(0, S.MAX_TILES); status('Only the first 65536 tiles were kept.', true); }
-    added = `${pieces.length} tiles`;
-    ui.kind = 'tileset'; ui.index = P.tilesets.indexOf(a); ui.tile = Math.min(1, a.tiles.length - 1);
-  } else {
-    const w = isNew ? clamp(+$('i-fw').value | 0, 1, 256) : a.w, h = isNew ? clamp(+$('i-fh').value | 0, 1, 256) : a.h;
-    const frames = S.pictureFrames(pic, w, h, fmt, bank, { dither, max: S.MAX_FRAMES });
-    if (isNew) { a = S.newSprite(uniqueName(base, P.sprites), { w, h, format: fmt, bank: fmt === IDX ? bankNo : 0 }); a.frames = frames; P.sprites.push(a); }
-    else if (tg === 'sprite-replace') {
-      const keep = Array.from({ length: Math.min(a.frames.length, frames.length) }, (_, k) => k);
-      a.frames = frames; S.remapFrames(P, P.sprites.indexOf(a), keep);
-    } else a.frames = a.frames.concat(frames).slice(0, S.MAX_FRAMES);
-    added = `${frames.length} frame${frames.length === 1 ? '' : 's'}`;
-    if (ui.kind !== 'anim' || isNew) { ui.kind = 'sprite'; ui.index = P.sprites.indexOf(a); ui.frame = 0; }
-  }
-  if (fmt === IDX) ui.bankView = bankNo;
+  const a = isNew ? null : asset();
+  const o = { into: tiles ? 'tileSet' : 'sprite', index: isNew ? null : (tiles ? P.tilesets : P.sprites).indexOf(a), replace: tg.endsWith('replace'),
+    frameWidth: clamp(+$('i-fw').value | 0, 1, 256), frameHeight: clamp(+$('i-fh').value | 0, 1, 256), tileSize: +$('i-size').value,
+    format: isNew ? +$('i-format').value : a.format, colours: $('i-colours').value || 'new', bank: firstBank(),
+    dither: $('i-dither').checked, skipEmpty: $('i-skip').checked, dedupe: $('i-dedupe').checked, name };
+  let r;
+  try { r = minoarc.change(() => S.importPicture(P, pic, o)); } catch (e) { return status(`Cannot import ${name}: ${e.message}`, true); }
   $('import').close();
+  if (tiles) { ui.kind = 'tileset'; ui.index = r.index; ui.tile = 1; }
+  else if (ui.kind !== 'anim' || isNew) { ui.kind = 'sprite'; ui.index = r.index; ui.frame = 0; }
+  if (r.bank !== null) ui.bankView = r.bank;
   ui.zoom = 0; sel = null;
-  fix(); changed(); renderAll();
-  status(`Imported ${added} from ${name} into "${a.name}".`);
+  fix(); renderAll();
+  const what = tiles ? (r.added === 1 ? 'tile' : 'tiles') : (r.added === 1 ? 'frame' : 'frames');
+  status(`Imported ${r.added} ${what} from ${name} into "${r.name}".${r.kept ? ` Only the first ${r.kept} were kept.` : ''}`, !!r.kept);
 };
 
 // Export: sheets as PNG and the raw bytes the video driver reads.
@@ -1303,6 +1271,17 @@ const HELP_TABS = {
       loses nothing; <b>New</b> starts over. Nothing is uploaded: everything stays on this computer.</p>
     <p>The command-line converters <code>png2rgfx.js</code> and <code>rgfx2png.js</code> (in the studio's repository) do the same
       conversions as Import and Export.</p>`,
+  Scripting: () => `
+    <p>Everything the studio does is also a function of <code>document.minoarc.studio</code>, for scripts in the browser's console and for
+      AI agents: <code>await document.minoarc.studio.addSprite({ width: 32, height: 32 })</code>. Each takes one object and returns plain JSON;
+      bad input is refused with an error that names the field. A call that changes the project is one undo step, so Undo takes it back.
+      Numbers count from 0, sizes are pixels, times are ticks of 1/60 s; INDEXED8 pixels are colour numbers, the other formats
+      <code>"#rrggbb"</code>, <code>"#rrggbbaa"</code> or <code>"transparent"</code>. docs/api.md in the studio's repository describes every field.</p>
+    <p><b>MCP:</b> the studio's repository also has a local MCP server, <code>mcp/server.mjs</code>, with the same tools for Claude Code
+      and other MCP clients, working on .rgfx files on disk (README, "Use with Claude Code").</p>
+    <p><b>WebMCP:</b> ${minoarc.webmcp && minoarc.webmcp.form ? `${minoarc.webmcp.tools} tools are registered (${minoarc.webmcp.form}), so an AI agent in this browser can use them.`
+      : 'this browser has no WebMCP, so the tools are not offered to agents. WebMCP is in an origin trial in Chrome 149 and Edge 150; locally, enable <code>chrome://flags/#enable-webmcp-testing</code>.'}</p>
+    <h4>The ${minoarc.tools.length} tools</h4><dl>${minoarc.tools.map((t) => `<dt>${esc(t.name)}</dt><dd>${esc(t.title)}${t.readOnly ? ' (reads only)' : ''}</dd>`).join('')}</dl>`,
 };
 let helpTab = 'Drawing';
 function renderHelp() {
@@ -1538,6 +1517,86 @@ document.addEventListener('click', (e) => {
 
 // For scripted checks and the console: the project and the editor's state.
 window.studio = { get project() { return P; }, get geo() { return geo; }, ui, select, setTool, renderAll, transform, undo, redo, openImport, openHelp };
+
+// ---------------------------------------------------------------- the API and WebMCP
+
+// document.minoarc.studio: the studio's tools (src/api.js) on this editor. Each change
+// is an undo step of the editor's own, saved in the browser and drawn at once.
+const KIND_API = { tileset: 'tileSet', sprite: 'sprite', anim: 'animation' }, KIND_UI = { tileSet: 'tileset', sprite: 'sprite', animation: 'anim' };
+let redoKept = [];
+const pageHost = {
+  project: () => P,
+  replace(p) { P = p; applyStudio(p.studio); ui.zoom = 0; },
+  selection: () => ({ kind: KIND_API[ui.kind], index: ui.index, frame: ui.frame, tile: ui.tile, entry: ui.entry, bank: ui.bankView }),
+  select(s) {
+    const kind = s.kind ? KIND_UI[s.kind] : ui.kind, index = s.index ?? (kind !== ui.kind ? 0 : ui.index), moved = kind !== ui.kind || index !== ui.index;
+    if (moved) { commitFloat(); sel = null; Object.assign(ui, { kind, index, frame: 0, entry: 0, tile: 1, zoom: 0 }); }
+    for (const k of ['frame', 'tile', 'entry']) if (s[k] !== undefined) ui[k] = s[k];
+    fix();
+    if (s.bank !== undefined) ui.bankView = s.bank;
+    else if (moved && asset() && asset().format === IDX) ui.bankView = asset().bank;
+    if (moved && kind === 'anim') { pv.start = performance.now(); pv.run = true; }
+    fix(); renderAll();
+  },
+  snapshot() { commitFloat(); sel = null; redoKept = redoStack; snapshot(); },
+  rollback() {
+    const u = undoStack.pop();
+    P = u.p; Object.assign(ui, u.at); redoStack = redoKept; fresh = new WeakSet();
+    fix(); renderAll();
+  },
+  changed() { fix(); changed(); renderAll(); },
+  undo() { const had = undoStack.length > 0; undo(); return had; },
+  redo() { const had = redoStack.length > 0; redo(); return had; },
+  studioState,
+};
+// The tools that work on the editor itself rather than the project.
+const PAGE_RUNS = {
+  setTool({ tool, filled }) {
+    setTool(tool);
+    if (filled !== undefined) ui.filled = filled;
+    renderTools(); store();
+    return { tool: ui.tool, filled: ui.filled };
+  },
+  setDrawColours({ primary, secondary }) {
+    const fmt = formatOf(), a = asset(), bank = a ? S.bankColours(P, a.bank) : null, c = ui.colors[fmt];
+    const v = [primary, secondary].map((x, i) => (x === undefined ? c[i] : S.pixelValue(fmt, bank, x, i ? 'secondary' : 'primary')));
+    c[0] = v[0]; c[1] = v[1];
+    renderColours(); store();
+    return { format: S.FORMAT_NAMES[fmt], primary: S.pixelJson(fmt, c[0]), secondary: S.pixelJson(fmt, c[1]) };
+  },
+  setView({ zoom, grid, tileGrid, onion }) {
+    if (grid !== undefined) ui.grid = grid;
+    if (tileGrid !== undefined) ui.tileGrid = tileGrid;
+    if (onion !== undefined) ui.onion = onion;
+    renderTools();
+    if (zoom === 0) { ui.zoom = 0; renderCanvas(); } else if (zoom !== undefined) setZoom(zoom); else renderCanvas();
+    store();
+    return { zoom: ui.zoom, grid: ui.grid, tileGrid: ui.tileGrid, onion: ui.onion };
+  },
+  captureView() {
+    renderCanvas();
+    return { dataUrl: view.toDataURL('image/png'), width: view.width, height: view.height };
+  },
+};
+const minoarc = S.makeApi(pageHost, PAGE_RUNS);
+minoarc.webmcp = { form: null, tools: 0 };
+// document.minoarc is shared by the Minoarc pages (the tracker adds its own): made if missing, never replaced.
+document.minoarc ??= {};
+document.minoarc.studio = minoarc;
+// WebMCP, where the browser has it: the same tools offered to AI agents.
+// It is shown in its own place in the status bar, so later messages do not hide it.
+function showWebmcp(text, title, error) {
+  const el = $('webmcp');
+  el.textContent = text; el.title = title; el.hidden = !text; el.classList.toggle('error', !!error);
+}
+try {
+  const w = S.registerWebMcp(minoarc, { window, navigator, document });
+  minoarc.webmcp = { form: w.form, tools: w.tools, unregister: w.unregister };
+  if (w.form) {
+    showWebmcp(`WebMCP: ${w.tools} tools registered (${w.form})`, 'AI agents in this browser can use the studio\'s tools: F1, Scripting.');
+    w.ready.catch((e) => { minoarc.webmcp.error = e.message; showWebmcp('WebMCP: registering failed', e.message, true); });
+  }
+} catch (e) { minoarc.webmcp = { form: null, tools: 0, error: e.message }; showWebmcp('WebMCP: not registered', e.message, true); }
 
 if (restore()) status('Restored the last project from this browser. New starts over.');
 else { renderAll(); status('A new project: draw on the sprite, or pick the tile set on the left. F1 for help.'); }

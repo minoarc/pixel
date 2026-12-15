@@ -156,6 +156,9 @@
   footer #status { flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   footer.error #status { color: var(--warn); }
   footer #pos { font: 12.5px var(--mono); color: var(--inst); white-space: nowrap; }
+  footer #webmcp { font: 12.5px var(--mono); color: var(--vol); white-space: nowrap; border-left: 1px solid var(--line); padding-left: 12px; }
+  footer #webmcp.error { color: var(--warn); }
+  footer #webmcp[hidden] { display: none; }
   .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
 </style>
 </head>
@@ -259,7 +262,7 @@
     <p class="help">Left click a colour for the primary, right click for the secondary. Tools and keys: <kbd>F1</kbd> or <b>? Help</b>.</p>
   </aside>
 </div>
-<footer id="foot"><span id="status">Ready.</span><span id="pos"></span></footer>
+<footer id="foot"><span id="status">Ready.</span><span id="pos"></span><span id="webmcp" hidden></span></footer>
 
 <dialog id="ask" class="small">
   <h3 id="a-title"></h3>
