@@ -1,14 +1,14 @@
-# The studio's API (version 1)
+# The editor's API (version 1)
 
 Made by `scripts/api-doc.mjs` from the tool table in `src/api.js`; do not edit by hand.
 
-Every tool is a method of `document.minoarc.studio` in the studio page, taking one input object and returning a promise
-of a plain JSON object: `await document.minoarc.studio.addSprite({ width: 32, height: 32 })`, or
-`document.minoarc.studio.call('addSprite', { ... })`. Where the browser has WebMCP, the same tools are registered as
+Every tool is a method of `document.minoarc.sprites` in the editor page, taking one input object and returning a promise
+of a plain JSON object: `await document.minoarc.sprites.addSprite({ width: 32, height: 32 })`, or
+`document.minoarc.sprites.call('addSprite', { ... })`. Where the browser has WebMCP, the same tools are registered as
 WebMCP tools of the same names, and the local MCP server (`mcp/server.mjs`) offers them to MCP clients such as Claude
 Code, with tools for files on disk besides. Bad input is refused with an Error that names the field; a tool that fails
 changes nothing.
-Every tool that changes the project is one undo step, so Undo in the editor takes it back.
+Every tool that changes the graphics file is one undo step, so Undo in the editor takes it back.
 
 Numbers count from 0. Sizes and coordinates are in pixels, x from the left and y from the top; animation times are
 ticks of 1/60 s. Formats are `INDEXED8` (colour numbers 0-255 of a palette bank, 0 transparent), `RGB565` and
@@ -17,9 +17,9 @@ base64 or data URLs.
 
 ## Tools
 
-- [`getProject`](#getproject): Describe the project
-- [`setProjectInfo`](#setprojectinfo): Set the project's name and details
-- [`newProject`](#newproject): Start a new project
+- [`getGraphics`](#getgraphics): Describe the graphics file
+- [`setGraphicsInfo`](#setgraphicsinfo): Set the graphics file's name and details
+- [`newGraphics`](#newgraphics): Start a new graphics file
 - [`select`](#select): Select what the editor shows
 - [`getPalette`](#getpalette): Read a palette bank
 - [`setColours`](#setcolours): Set colours of a palette bank
@@ -55,14 +55,14 @@ base64 or data URLs.
 - [`renameAnimation`](#renameanimation): Rename a animation
 - [`moveAnimation`](#moveanimation): Move a animation in the list
 - [`animationAt`](#animationat): Which frame an animation shows at a time
-- [`saveRgfx`](#savergfx): The project as a .rgfx file
+- [`saveRgfx`](#savergfx): The graphics file as .rgfx bytes
 - [`openRgfx`](#openrgfx): Open a .rgfx file
 - [`importPng`](#importpng): Import a PNG picture
 - [`exportPng`](#exportpng): Export a PNG picture
 - [`exportBin`](#exportbin): Export raw bytes
 - [`renderPng`](#renderpng): Draw a picture to look at
 - [`openFile`](#openfile): Open a file
-- [`saveFile`](#savefile): Save the project to a file
+- [`saveFile`](#savefile): Save the graphics file to disk
 - [`undo`](#undo): Undo
 - [`redo`](#redo): Redo
 - [`setTool`](#settool): Pick a drawing tool
@@ -71,42 +71,42 @@ base64 or data URLs.
 - [`showPreview`](#showpreview): Show a picture in a window
 - [`captureView`](#captureview): A picture of the editor's canvas
 
-### getProject
+### getGraphics
 
-**Describe the project.** Reads only.
+**Describe the graphics file.** Reads only.
 
-Returns the project: its name, author, description, licence, version and date; the palette banks; every tile set (format, tile size in pixels, bank, number of tiles), sprite (format, width and height in pixels, bank, number of frames, origin) and animation (sprite, loop, ping-pong, entries of frame and ticks of 1/60 s); and what the editor has selected. Everything is numbered from 0.
+Returns the graphics file: its name, author, description, licence, version and date; the palette banks; every tile set (format, tile size in pixels, bank, number of tiles), sprite (format, width and height in pixels, bank, number of frames, origin) and animation (sprite, loop, ping-pong, entries of frame and ticks of 1/60 s); and what the editor has selected. Everything is numbered from 0.
 
 No input: `{}`.
 
-### setProjectInfo
+### setGraphicsInfo
 
-**Set the project's name and details.** Changes the project: one undo step.
+**Set the graphics file's name and details.** Changes the graphics file: one undo step.
 
-Sets any of the project's metadata: name (64 bytes of UTF-8 at most), author (128), description (1024), licence (1024, an SPDX identifier such as "CC-BY-4.0" or free text), version (32) and date ("YYYY-MM-DD", "YYYY-MM" or "YYYY"; "" for none). Fields left out stay as they are.
+Sets any of the graphics file's metadata: name (64 bytes of UTF-8 at most), author (128), description (1024), licence (1024, an SPDX identifier such as "CC-BY-4.0" or free text), version (32) and date ("YYYY-MM-DD", "YYYY-MM" or "YYYY"; "" for none). Fields left out stay as they are.
 
 | Field | Type | Required | Description |
 | --- | --- | --- | --- |
-| `name` | string | no | The project's name. |
+| `name` | string | no | The graphics file's name. |
 | `author` | string | no | Who made it. |
 | `description` | string | no | What it is. |
 | `licence` | string | no | Its licence. |
 | `version` | string | no | Its version, such as "1.0". |
 | `date` | string | no | Its date, "YYYY-MM-DD", "YYYY-MM" or "YYYY"; "" for none. |
 
-### newProject
+### newGraphics
 
-**Start a new project.** Changes the project: one undo step.
+**Start a new graphics file.** Changes the graphics file: one undo step.
 
-Replaces the project with a new one: the default palette in bank 0, one tile set of 16 tiles of 8 x 8 pixels and one sprite of 16 x 16 pixels, both INDEXED8. Undo brings the old one back.
+Replaces the graphics file with a new one: the default palette in bank 0, one tile set of 16 tiles of 8 x 8 pixels and one sprite of 16 x 16 pixels, both INDEXED8. Undo brings the old one back.
 
 No input: `{}`.
 
 ### select
 
-**Select what the editor shows.** Changes the editor, not the project.
+**Select what the editor shows.** Changes the editor, not the graphics file.
 
-Selects a tile set, sprite or animation in the editor, and the frame, tile, animation entry or palette bank shown. Fields left out stay as they are; changing kind or index starts at frame 0, tile 1 and entry 0. Does not change the project. Returns the selection.
+Selects a tile set, sprite or animation in the editor, and the frame, tile, animation entry or palette bank shown. Fields left out stay as they are; changing kind or index starts at frame 0, tile 1 and entry 0. Does not change the graphics file. Returns the selection.
 
 | Field | Type | Required | Description |
 | --- | --- | --- | --- |
@@ -129,7 +129,7 @@ Returns the 256 colours of a palette bank as "#rrggbbaa" (alpha ff is opaque), n
 
 ### setColours
 
-**Set colours of a palette bank.** Changes the project: one undo step.
+**Set colours of a palette bank.** Changes the graphics file: one undo step.
 
 Sets colours of a bank from colour number start on, as "#rrggbb" (opaque) or "#rrggbbaa". INDEXED8 pictures that use the bank change colour; their pixels keep their numbers.
 
@@ -141,7 +141,7 @@ Sets colours of a bank from colour number start on, as "#rrggbb" (opaque) or "#r
 
 ### addBank
 
-**Add a palette bank.** Changes the project: one undo step.
+**Add a palette bank.** Changes the graphics file: one undo step.
 
 Adds a palette bank after the last one: the default palette (0 transparent, 1-16 greys, 17-232 a 6 x 6 x 6 colour cube, 233-255 extra colours), or a copy of a bank. There are 16 banks (0-15) at most. Returns its number.
 
@@ -151,7 +151,7 @@ Adds a palette bank after the last one: the default palette (0 transparent, 1-16
 
 ### deleteBank
 
-**Delete a palette bank.** Changes the project: one undo step.
+**Delete a palette bank.** Changes the graphics file: one undo step.
 
 Deletes a palette bank. INDEXED8 tile sets and sprites that used it use the first bank instead; the banks after it move down one number, together with the assets that use them.
 
@@ -161,7 +161,7 @@ Deletes a palette bank. INDEXED8 tile sets and sprites that used it use the firs
 
 ### setFirstBank
 
-**Number the banks from another first bank.** Changes the project: one undo step.
+**Number the banks from another first bank.** Changes the graphics file: one undo step.
 
 Sets the number of the file's first bank (usually 0); the other banks follow it, and the assets that use them move with them. The last bank must stay at 15 or below.
 
@@ -171,9 +171,9 @@ Sets the number of the file's first bank (usually 0); the other banks follow it,
 
 ### addSprite
 
-**Add a sprite.** Changes the project: one undo step.
+**Add a sprite.** Changes the graphics file: one undo step.
 
-Adds a sprite at the end of the list, with transparent frames, and selects it. Width and height are 1 to 256 pixels. An INDEXED8 sprite draws with a palette bank (the selected one if left out; a project without a palette gets the default bank 0). Returns its number.
+Adds a sprite at the end of the list, with transparent frames, and selects it. Width and height are 1 to 256 pixels. An INDEXED8 sprite draws with a palette bank (the selected one if left out; a graphics file without a palette gets the default bank 0). Returns its number.
 
 | Field | Type | Required | Description |
 | --- | --- | --- | --- |
@@ -188,7 +188,7 @@ Adds a sprite at the end of the list, with transparent frames, and selects it. W
 
 ### duplicateSprite
 
-**Duplicate a sprite.** Changes the project: one undo step.
+**Duplicate a sprite.** Changes the graphics file: one undo step.
 
 Adds a copy of a sprite at the end of the list and selects it. Returns its number.
 
@@ -199,7 +199,7 @@ Adds a copy of a sprite at the end of the list and selects it. Returns its numbe
 
 ### deleteSprite
 
-**Delete a sprite.** Changes the project: one undo step.
+**Delete a sprite.** Changes the graphics file: one undo step.
 
 Deletes a sprite; the ones after it move down one number. The animations that show it are deleted too; the others keep showing their sprites.
 
@@ -209,7 +209,7 @@ Deletes a sprite; the ones after it move down one number. The animations that sh
 
 ### renameSprite
 
-**Rename a sprite.** Changes the project: one undo step.
+**Rename a sprite.** Changes the graphics file: one undo step.
 
 Gives a sprite a new name (at most 16 bytes of UTF-8).
 
@@ -220,7 +220,7 @@ Gives a sprite a new name (at most 16 bytes of UTF-8).
 
 ### moveSprite
 
-**Move a sprite in the list.** Changes the project: one undo step.
+**Move a sprite in the list.** Changes the graphics file: one undo step.
 
 Moves a sprite to another place in the list; the ones between shift by one. Animations keep showing the same sprites. Returns the new order of numbers.
 
@@ -231,7 +231,7 @@ Moves a sprite to another place in the list; the ones between shift by one. Anim
 
 ### setSprite
 
-**Change a sprite's size, origin, format or bank.** Changes the project: one undo step.
+**Change a sprite's size, origin, format or bank.** Changes the graphics file: one undo step.
 
 Changes any of a sprite's properties. width and height (1-256 pixels) crop or pad every frame at the right and bottom with transparent pixels. originX and originY place the origin (hot spot). format converts every frame (to INDEXED8 by the nearest colours of the bank, optionally dithered). bank gives an INDEXED8 sprite another bank: its pixels keep their colour numbers (so its colours change), or with remap true are matched to the new bank's nearest colours.
 
@@ -249,7 +249,7 @@ Changes any of a sprite's properties. width and height (1-256 pixels) crop or pa
 
 ### addFrame
 
-**Add a frame to a sprite.** Changes the project: one undo step.
+**Add a frame to a sprite.** Changes the graphics file: one undo step.
 
 Inserts a frame into a sprite: transparent, or a copy of one of its frames. Animations keep showing the same pictures (their frame numbers after the new one go up by one). Returns the new frame's number.
 
@@ -261,7 +261,7 @@ Inserts a frame into a sprite: transparent, or a copy of one of its frames. Anim
 
 ### deleteFrame
 
-**Delete a frame of a sprite.** Changes the project: one undo step.
+**Delete a frame of a sprite.** Changes the graphics file: one undo step.
 
 Deletes a frame; a sprite keeps at least one. Animation entries that showed it are dropped, and the others keep showing the same pictures.
 
@@ -272,7 +272,7 @@ Deletes a frame; a sprite keeps at least one. Animation entries that showed it a
 
 ### moveFrame
 
-**Move a frame of a sprite.** Changes the project: one undo step.
+**Move a frame of a sprite.** Changes the graphics file: one undo step.
 
 Moves a frame to another place in the sprite; animations keep showing the same pictures.
 
@@ -284,7 +284,7 @@ Moves a frame to another place in the sprite; animations keep showing the same p
 
 ### addTileSet
 
-**Add a tile set.** Changes the project: one undo step.
+**Add a tile set.** Changes the graphics file: one undo step.
 
 Adds a tile set of transparent tiles at the end of the list and selects it. Tiles are 8 x 8 or 16 x 16 pixels; tile 0 is included in the count and never drawn by the console. An INDEXED8 tile set draws with a palette bank (the selected one if left out). Returns its number.
 
@@ -298,7 +298,7 @@ Adds a tile set of transparent tiles at the end of the list and selects it. Tile
 
 ### duplicateTileSet
 
-**Duplicate a tile set.** Changes the project: one undo step.
+**Duplicate a tile set.** Changes the graphics file: one undo step.
 
 Adds a copy of a tile set at the end of the list and selects it. Returns its number.
 
@@ -309,7 +309,7 @@ Adds a copy of a tile set at the end of the list and selects it. Returns its num
 
 ### deleteTileSet
 
-**Delete a tile set.** Changes the project: one undo step.
+**Delete a tile set.** Changes the graphics file: one undo step.
 
 Deletes a tile set; the ones after it move down one number.
 
@@ -319,7 +319,7 @@ Deletes a tile set; the ones after it move down one number.
 
 ### renameTileSet
 
-**Rename a tile set.** Changes the project: one undo step.
+**Rename a tile set.** Changes the graphics file: one undo step.
 
 Gives a tile set a new name (at most 16 bytes of UTF-8).
 
@@ -330,7 +330,7 @@ Gives a tile set a new name (at most 16 bytes of UTF-8).
 
 ### moveTileSet
 
-**Move a tile set in the list.** Changes the project: one undo step.
+**Move a tile set in the list.** Changes the graphics file: one undo step.
 
 Moves a tile set to another place in the list; the ones between shift by one. Returns the new order of numbers.
 
@@ -341,7 +341,7 @@ Moves a tile set to another place in the list; the ones between shift by one. Re
 
 ### setTileSet
 
-**Change a tile set's tile size, count, format or bank.** Changes the project: one undo step.
+**Change a tile set's tile size, count, format or bank.** Changes the graphics file: one undo step.
 
 Changes any of a tile set's properties. tiles (1-65536, tile 0 included) adds transparent tiles at the end or removes tiles from the end. tileSize 16 joins the tiles after tile 0 four by four (1-4 become tile 1: top left, top right, bottom left, bottom right); tileSize 8 cuts each into four. format converts every tile (to INDEXED8 by the nearest colours of the bank, optionally dithered). bank gives an INDEXED8 tile set another bank: pixels keep their colour numbers, or with remap true are matched to its nearest colours.
 
@@ -357,7 +357,7 @@ Changes any of a tile set's properties. tiles (1-65536, tile 0 included) adds tr
 
 ### dedupeTiles
 
-**Leave out repeated tiles.** Changes the project: one undo step.
+**Leave out repeated tiles.** Changes the graphics file: one undo step.
 
 Leaves out every tile that equals an earlier one; the tiles after them move down, so tile numbers change. Returns how many were left out and map, the new number of each old tile.
 
@@ -385,7 +385,7 @@ Returns the pixels of a sprite frame or a tile, or a rectangle of it, as rows to
 
 ### setPixels
 
-**Write pixels.** Changes the project: one undo step.
+**Write pixels.** Changes the graphics file: one undo step.
 
 Writes rows of pixels into a sprite frame or a tile, from x, y (top left, in pixels) on: rows top to bottom, each row left to right; null leaves a pixel as it is. Pixels are colour numbers (INDEXED8) or "#rrggbb" / "#rrggbbaa" / "transparent" (RGB565, ARGB8888). An INDEXED8 picture also takes "#rrggbb", matched to the nearest colour of its bank. Rows must fit inside the picture.
 
@@ -402,7 +402,7 @@ Writes rows of pixels into a sprite frame or a tile, from x, y (top left, in pix
 
 ### draw
 
-**Draw shapes.** Changes the project: one undo step.
+**Draw shapes.** Changes the graphics file: one undo step.
 
 Draws on a sprite frame or a tile with the editor's drawing tools, in order: pixel (x, y), line (x, y to x2, y2), rect and fillRect (corners x, y and x2, y2, both included), ellipse and fillEllipse (inside the box x, y to x2, y2), floodFill (from x, y, the touching pixels of the same colour). Coordinates are pixels from the top left of the picture (the tile for a tile set); what falls outside is left out. Each op has its own colour. Returns how many pixels were set.
 
@@ -423,7 +423,7 @@ Draws on a sprite frame or a tile with the editor's drawing tools, in order: pix
 
 ### flip
 
-**Flip a frame or tile.** Changes the project: one undo step.
+**Flip a frame or tile.** Changes the graphics file: one undo step.
 
 Mirrors a sprite frame or a tile: horizontal swaps left and right, vertical swaps top and bottom.
 
@@ -438,7 +438,7 @@ Mirrors a sprite frame or a tile: horizontal swaps left and right, vertical swap
 
 ### rotate
 
-**Turn a frame or tile.** Changes the project: one undo step.
+**Turn a frame or tile.** Changes the graphics file: one undo step.
 
 Turns a square sprite frame or a tile clockwise by quarter turns (1 = 90 degrees, 2 = 180, 3 = 270).
 
@@ -453,7 +453,7 @@ Turns a square sprite frame or a tile clockwise by quarter turns (1 = 90 degrees
 
 ### shift
 
-**Shift a frame or tile.** Changes the project: one undo step.
+**Shift a frame or tile.** Changes the graphics file: one undo step.
 
 Shifts a sprite frame or a tile by dx pixels right (negative: left) and dy pixels down (negative: up); what leaves one edge comes back at the other.
 
@@ -469,7 +469,7 @@ Shifts a sprite frame or a tile by dx pixels right (negative: left) and dy pixel
 
 ### addAnimation
 
-**Add an animation.** Changes the project: one undo step.
+**Add an animation.** Changes the graphics file: one undo step.
 
 Adds an animation of a sprite and selects it: entries, each a frame shown for a number of ticks (1/60 s), played in order; every frame for 8 ticks if entries are left out. loop plays it again from the start; pingPong plays it back and forth; with neither it stops on its last entry. Returns its number.
 
@@ -485,7 +485,7 @@ Adds an animation of a sprite and selects it: entries, each a frame shown for a 
 
 ### setAnimation
 
-**Change an animation.** Changes the project: one undo step.
+**Change an animation.** Changes the graphics file: one undo step.
 
 Changes an animation's sprite, entries (frame and ticks of 1/60 s each), loop or pingPong. Given another sprite without entries, entries beyond its last frame show its last frame.
 
@@ -501,7 +501,7 @@ Changes an animation's sprite, entries (frame and ticks of 1/60 s each), loop or
 
 ### duplicateAnimation
 
-**Duplicate a animation.** Changes the project: one undo step.
+**Duplicate a animation.** Changes the graphics file: one undo step.
 
 Adds a copy of a animation at the end of the list and selects it. Returns its number.
 
@@ -512,7 +512,7 @@ Adds a copy of a animation at the end of the list and selects it. Returns its nu
 
 ### deleteAnimation
 
-**Delete a animation.** Changes the project: one undo step.
+**Delete a animation.** Changes the graphics file: one undo step.
 
 Deletes a animation; the ones after it move down one number.
 
@@ -522,7 +522,7 @@ Deletes a animation; the ones after it move down one number.
 
 ### renameAnimation
 
-**Rename a animation.** Changes the project: one undo step.
+**Rename a animation.** Changes the graphics file: one undo step.
 
 Gives a animation a new name (at most 16 bytes of UTF-8).
 
@@ -533,7 +533,7 @@ Gives a animation a new name (at most 16 bytes of UTF-8).
 
 ### moveAnimation
 
-**Move a animation in the list.** Changes the project: one undo step.
+**Move a animation in the list.** Changes the graphics file: one undo step.
 
 Moves a animation to another place in the list; the ones between shift by one. Returns the new order of numbers.
 
@@ -555,17 +555,17 @@ Returns the entry and frame an animation shows a number of ticks (1/60 s) after 
 
 ### saveRgfx
 
-**The project as a .rgfx file.** Reads only.
+**The graphics file as .rgfx bytes.** Reads only.
 
-Returns the project as a Minoarc graphics file (.rgfx), base64-encoded, with its size in bytes. It does not save to disk.
+Returns the graphics file as a .rgfx file, base64-encoded, with its size in bytes. It does not save to disk.
 
 No input: `{}`.
 
 ### openRgfx
 
-**Open a .rgfx file.** Changes the project: one undo step.
+**Open a .rgfx file.** Changes the graphics file: one undo step.
 
-Replaces the project with a Minoarc graphics file (.rgfx) given as base64 or a data URL. Undo brings the old project back. Returns the opened project.
+Replaces the graphics file with a .rgfx file given as base64 or a data URL. Undo brings the old graphics file back. Returns the opened graphics file.
 
 | Field | Type | Required | Description |
 | --- | --- | --- | --- |
@@ -573,7 +573,7 @@ Replaces the project with a Minoarc graphics file (.rgfx) given as base64 or a d
 
 ### importPng
 
-**Import a PNG picture.** Changes the project: one undo step.
+**Import a PNG picture.** Changes the graphics file: one undo step.
 
 Cuts a PNG picture into frames or tiles, left to right then top to bottom, as Import PNG does. into: "newSprite" (frames of frameWidth x frameHeight pixels, or the picture split across x down; a strip of square frames if left out), "newTileSet" (tiles of tileSize), "sprite" (frames at the sprite's own size, added or with replace instead of its frames) or "tileSet" (tiles added, or with replace instead of tiles 1 on). INDEXED8 colours are matched to a bank (colours "bank") or a new bank of the picture's own colours is made (colours "new", new assets only); a palette PNG whose palette is the bank's keeps its colour numbers. skipEmpty leaves out wholly transparent tiles, dedupe repeated ones. Returns what was made.
 
@@ -643,9 +643,9 @@ Returns an RGBA PNG to look at, as the console draws it: a sprite frame (or all 
 
 ### openFile
 
-**Open a file.** MCP server only (files on disk). Changes the project: one undo step.
+**Open a file.** MCP server only (files on disk). Changes the graphics file: one undo step.
 
-Opens a file inside the MCP server's root folder: a .rgfx file replaces the project (undo brings the old one back) and becomes the file saveFile writes to; a .png is imported into the project with the same options as importPng. Returns the project, or what was imported.
+Opens a file inside the MCP server's root folder: a .rgfx file replaces the graphics file (undo brings the old one back) and becomes the file saveFile writes to; a .png is imported into the graphics file with the same options as importPng. Returns the graphics file, or what was imported.
 
 | Field | Type | Required | Description |
 | --- | --- | --- | --- |
@@ -668,9 +668,9 @@ Opens a file inside the MCP server's root folder: a .rgfx file replaces the proj
 
 ### saveFile
 
-**Save the project to a file.** MCP server only (files on disk).
+**Save the graphics file to disk.** MCP server only (files on disk).
 
-Writes the project as a .rgfx file inside the MCP server's root folder: to path, or to the file last opened or saved if path is left out. Only .rgfx files are written, so no other kind of file is overwritten. Returns the path and the size in bytes.
+Writes the graphics file as a .rgfx file inside the MCP server's root folder: to path, or to the file last opened or saved if path is left out. Only .rgfx files are written, so no other kind of file is overwritten. Returns the path and the size in bytes.
 
 | Field | Type | Required | Description |
 | --- | --- | --- | --- |
@@ -678,7 +678,7 @@ Writes the project as a .rgfx file inside the MCP server's root folder: to path,
 
 ### undo
 
-**Undo.** Changes the editor, not the project.
+**Undo.** Changes the editor, not the graphics file.
 
 Undoes the last change, whether made in the editor or by a tool. Returns whether there was one to undo.
 
@@ -686,7 +686,7 @@ No input: `{}`.
 
 ### redo
 
-**Redo.** Changes the editor, not the project.
+**Redo.** Changes the editor, not the graphics file.
 
 Redoes the last change undone. Returns whether there was one to redo.
 
@@ -694,7 +694,7 @@ No input: `{}`.
 
 ### setTool
 
-**Pick a drawing tool.** Page only (the editor itself, not the project).
+**Pick a drawing tool.** Page only (the editor itself, not the graphics file).
 
 Picks the editor's tool for mouse drawing: pencil, eraser, line, rect, ellipse, fill (flood fill), picker (eyedropper), select, origin (hot spot); filled makes rectangles and ellipses filled.
 
@@ -705,7 +705,7 @@ Picks the editor's tool for mouse drawing: pencil, eraser, line, rect, ellipse, 
 
 ### setDrawColours
 
-**Set the drawing colours.** Page only (the editor itself, not the project).
+**Set the drawing colours.** Page only (the editor itself, not the graphics file).
 
 Sets the editor's primary (left button) and secondary (right button) colours for the selected asset's format: colour numbers 0-255 for INDEXED8, "#rrggbb" or "#rrggbbaa" for RGB565 and ARGB8888, or "transparent".
 
@@ -716,7 +716,7 @@ Sets the editor's primary (left button) and secondary (right button) colours for
 
 ### setView
 
-**Zoom and grids.** Page only (the editor itself, not the project).
+**Zoom and grids.** Page only (the editor itself, not the graphics file).
 
 Sets the editor's zoom (screen pixels a picture pixel, 1 to 64; 0 fits the picture to the window), the pixel grid, the tile grid and onion skin (the previous frame shown faintly). Returns the zoom in use and the settings.
 
@@ -729,9 +729,9 @@ Sets the editor's zoom (screen pixels a picture pixel, 1 to 64; 0 fits the pictu
 
 ### showPreview
 
-**Show a picture in a window.** Page only (the editor itself, not the project).
+**Show a picture in a window.** Page only (the editor itself, not the graphics file).
 
-Shows a picture in a preview window over the editor, for an agent that sees the page only in screenshots (renderPng returns the picture as data, which such an agent cannot look at): a sprite frame, or all its frames side by side; a tile, or the whole tile set as a sheet; or an animation, playing at the console's speed. The window follows changes to the project, can be dragged by its title and is closed with its x or close: true. Returns what it shows and its size in screen pixels.
+Shows a picture in a preview window over the editor, for an agent that sees the page only in screenshots (renderPng returns the picture as data, which such an agent cannot look at): a sprite frame, or all its frames side by side; a tile, or the whole tile set as a sheet; or an animation, playing at the console's speed. The window follows changes to the graphics file, can be dragged by its title and is closed with its x or close: true. Returns what it shows and its size in screen pixels.
 
 | Field | Type | Required | Description |
 | --- | --- | --- | --- |
@@ -745,7 +745,7 @@ Shows a picture in a preview window over the editor, for an agent that sees the 
 
 ### captureView
 
-**A picture of the editor's canvas.** Page only (the editor itself, not the project).
+**A picture of the editor's canvas.** Page only (the editor itself, not the graphics file).
 
 Returns what the editor's canvas shows now (the picture at its zoom, with grids and selection) as a PNG data URL, with its size in screen pixels.
 

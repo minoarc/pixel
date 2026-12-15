@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Tests for the graphics library (src/) and the converters, run by `npm test`, with Node:
 //   1. the chunk container: CRC-32, END, text cut at a whole character;
-//   2. a project with every chunk kind and every pixel format, written and
+//   2. a graphics file with every chunk kind and every pixel format, written and
 //      read back the same, written again byte for byte the same, its chunks
 //      in order and laid out as docs/file-chunks.md says;
 //   3. damaged and unsupported files, each refused for its reason; chunks a
@@ -59,9 +59,9 @@ const u32 = (n) => { const b = new Uint8Array(4); new DataView(b.buffer).setUint
   check(S.bytesText(Uint8Array.of(0x41, 0xFF, 0x42)) === 'A�B', 'invalid UTF-8 shown as U+FFFD');
 }
 
-// 2. a project with every chunk kind and format
-function bigProject() {
-  const p = S.newProject();
+// 2. a graphics file with every chunk kind and format
+function bigGraphics() {
+  const p = S.newGraphics();
   p.name = 'Player and enemies'; p.auth = 'Test Artist'; p.desc = 'Many words\nand lines'; p.licn = 'CC BY 4.0'; p.tver = '1.2';
   p.date = { time: 1765700000, tz: 60 };
   p.palFirst = 2;
@@ -86,12 +86,12 @@ function bigProject() {
     S.newAnim('wave', 3, [{ frame: 1, ticks: 4 }], S.ANIM_LOOP | S.ANIM_PINGPONG), S.newAnim('once', 0, [{ frame: 1, ticks: 2 }], 0)];
   const img = new Uint8Array(6 + 4 * 3 * 2); img[0] = 4; img[2] = 3;
   p.image = img;
-  p.studio = { v: 1, zoom: 12, sel: { kind: 'sprite', i: 1 } };
+  p.editor = { v: 1, zoom: 12, sel: { kind: 'sprite', i: 1 } };
   p.extra = [{ tag: 'xOTH', data: Uint8Array.of(9, 8, 7, 6, 5) }];
   return p;
 }
 {
-  const p = bigProject(), bytes = S.writeRgfx(p), q = S.readRgfx(bytes);
+  const p = bigGraphics(), bytes = S.writeRgfx(p), q = S.readRgfx(bytes);
   check(json(q) === json(p), 'every chunk kind and format: read back the same');
   check(same(S.writeRgfx(q), bytes), 'written again byte for byte the same');
   const tags = S.readChunks(bytes, 'RGFX').map((c) => c.tag);
@@ -124,30 +124,30 @@ function bigProject() {
   check(dv(anim).getUint16(16, true) === 2 && anim[18] === 1 && dv(anim).getUint16(20, true) === 3 && anim.length === 24 + 12, 'ANIM: sprite, flags, count, length');
   check(dv(anim).getUint16(28, true) === 3 && dv(anim).getUint16(30, true) === 65535, 'ANIM: entries of frame and ticks');
   check(ch('ANIM', 1)[18] === 3, 'ANIM: loop and ping-pong flags');
-  check(JSON.parse(new TextDecoder().decode(ch('xSTD'))).zoom === 12, 'xSTD: the studio state as JSON');
+  check(JSON.parse(new TextDecoder().decode(ch('xSTD'))).zoom === 12, 'xSTD: the editor state as JSON');
   check(same(S.tilesetBytes(p.tilesets[2]), tile.subarray(24)), 'raw tile set export: the TILE pixels');
   check(same(S.spriteBytes(p.sprites[1]), spr.subarray(28)), 'raw sprite export: the SPRT pixels');
   check(same(S.paletteBytes(p), palt.subarray(4)), 'raw palette export: the PALT colours');
 
-  const n = S.newProject(), nb = S.writeRgfx(n), nq = S.readRgfx(nb);
+  const n = S.newGraphics(), nb = S.writeRgfx(n), nq = S.readRgfx(nb);
   check(n.banks[0][0] === 0 && n.sprites[0].w === 16 && n.sprites[0].format === 2 && n.tilesets[0].size === 8 && n.tilesets[0].format === 2,
-    'a new project: bank 0, a 16 x 16 INDEXED8 sprite, an 8 x 8 INDEXED8 tile set');
-  check(json(nq) === json(n), 'a new project read back the same');
-  const longName = S.newProject();
+    'a new graphics file: bank 0, a 16 x 16 INDEXED8 sprite, an 8 x 8 INDEXED8 tile set');
+  check(json(nq) === json(n), 'a new graphics file read back the same');
+  const longName = S.newGraphics();
   longName.sprites[0].name = 'a very long sprite name indeed';
   check(S.readRgfx(S.writeRgfx(longName)).sprites[0].name === 'a very long spri', 'a long name cut to 16 bytes');
-  const unicodeName = S.newProject();
+  const unicodeName = S.newGraphics();
   unicodeName.tilesets[0].name = 'xblåbærsyltetøy';
   check(S.readRgfx(S.writeRgfx(unicodeName)).tilesets[0].name === 'xblåbærsyltet', 'a UTF-8 name cut at a whole character');
-  const onlyPal = S.newProject(); onlyPal.tilesets = []; onlyPal.sprites = [];
+  const onlyPal = S.newGraphics(); onlyPal.tilesets = []; onlyPal.sprites = [];
   check(S.readRgfx(S.writeRgfx(onlyPal)).banks.length === 1, 'a file with only a palette');
-  const noPal = S.newProject(); noPal.banks = []; noPal.sprites[0].format = 1; noPal.sprites[0].frames[0].fill(0xFF102030);
+  const noPal = S.newGraphics(); noPal.banks = []; noPal.sprites[0].format = 1; noPal.sprites[0].frames[0].fill(0xFF102030);
   check(!S.readChunks(S.writeRgfx(noPal), 'RGFX').some((c) => c.tag === 'PALT'), 'no PALT without banks');
 }
 
 // 3. damage
 {
-  const good = S.newProject();
+  const good = S.newGraphics();
   good.anims = [S.newAnim('a', 0, [{ frame: 0, ticks: 3 }])];
   const chunks = S.readChunks(S.writeRgfx(good), 'RGFX');
   const make = (f) => S.writeChunks('RGFX', f(chunks.map((c) => ({ tag: c.tag, data: c.data.slice() }))));
@@ -418,7 +418,7 @@ function makePng({ w, h, type, depth, plte, trns, interlace = false, samples, ex
   check(seq(a, 9) === '001112222' && S.animEntryAt(a, 100).done, 'no loop: stops on the last entry');
   a.flags = S.ANIM_PINGPONG;
   check(seq(a, 14) === '00111211100000' && S.animEntryAt(a, 100).entry === 0, 'ping-pong without loop: there and back once');
-  const p = S.newProject();
+  const p = S.newGraphics();
   p.sprites = [S.newSprite('a', { frames: 3 }), S.newSprite('b', { frames: 2 }), S.newSprite('c', { frames: 4 })];
   p.anims = [S.newAnim('on a', 0, [{ frame: 2, ticks: 1 }]), S.newAnim('on c', 2, [{ frame: 3, ticks: 1 }, { frame: 1, ticks: 2 }]), S.newAnim('on b', 1)];
   const order = S.moveOrder(3, 2, 0);                            // c, a, b
@@ -433,14 +433,14 @@ function makePng({ w, h, type, depth, plte, trns, interlace = false, samples, ex
   const fd = [1, 2, 3];                                          // delete frame 0
   p.sprites[0].frames = S.applyOrder(p.sprites[0].frames, fd); S.remapFrames(p, 0, fd);
   check(json(p.anims[0].entries) === json([{ frame: 1, ticks: 2 }]), 'a frame deleted, its entries dropped');
-  check(S.checkProject(p).length === 0 && S.readRgfx(S.writeRgfx(p)).anims.length === 2, 'still a valid file');
+  check(S.checkGraphics(p).length === 0 && S.readRgfx(S.writeRgfx(p)).anims.length === 2, 'still a valid file');
   p.anims[0].entries[0].frame = 9;
-  check(S.checkProject(p).some((m) => /frame 9/.test(m)) && throwsCode(() => S.writeRgfx(p), null, /frame 9/), 'a writer refuses an animation of a missing frame');
+  check(S.checkGraphics(p).some((m) => /frame 9/.test(m)) && throwsCode(() => S.writeRgfx(p), null, /frame 9/), 'a writer refuses an animation of a missing frame');
 }
 
 // 10. pictures and assets
 {
-  const p = S.newProject(), bank = p.banks[0];
+  const p = S.newGraphics(), bank = p.banks[0];
   const w = 20, h = 12, idx = Uint8Array.from({ length: w * h }, (_, i) => (i % 7 ? 1 + (i * 13) % 255 : 0));
   const palette = Uint32Array.from(bank); palette[0] = 0;
   const pic = S.decodePng(S.encodePng({ width: w, height: h, indices: idx, palette }));
@@ -474,7 +474,7 @@ function makePng({ w, h, type, depth, plte, trns, interlace = false, samples, ex
 
 // 11. the converters
 {
-  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'studio-test-'));
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'sprites-test-'));
   const run = (script, args) => execFileSync(process.execPath, [path.join(ROOT, 'converters', script), ...args], { encoding: 'utf8' });
   try {
     // a 32 x 16 RGBA picture: four 8 x 8 tiles of each half, two of them the same, one empty
@@ -532,9 +532,9 @@ function makePng({ w, h, type, depth, plte, trns, interlace = false, samples, ex
   const box = { globalThis: null, TextDecoder, TextEncoder };   // what a page has
   box.globalThis = box;
   vm.runInNewContext(bundle(), box);
-  const B = box.STUDIO;
+  const B = box.SPRITES;
   check(B && json(Object.keys(B).sort()) === json(Object.keys(S).sort()), 'bundle: the same names as the modules');
-  const p = bigProject();
+  const p = bigGraphics();
   check(same(B.writeRgfx(p), S.writeRgfx(p)), 'bundle: writes a file byte for byte as the modules do');
   const pic = { width: 3, height: 2, argb: Uint32Array.of(1, 0xFF000000, 0xFFFFFFFF, 0x80808080, 5, 6) };
   check(same(B.encodePng(pic), S.encodePng(pic)), 'bundle: writes a PNG as the modules do');

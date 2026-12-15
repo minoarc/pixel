@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // SPDX-License-Identifier: GPL-3.0-only
-// Build the studio as one self-contained page that opens straight from disk
+// Build the editor as one self-contained page that opens straight from disk
 // (where browsers load no module files) or from any static host:
 //
 //     node scripts/build.mjs [out dir]        (npm run build)
@@ -9,7 +9,7 @@
 // editor (page/app.js) inlined; docs/api.md and the README's tool list are
 // written from the tool table (scripts/api-doc.mjs).
 // The library is src/, ES modules: bundle() joins them, in the order
-// index.js imports them, into one script that sets globalThis.STUDIO. The
+// index.js imports them, into one script that sets globalThis.SPRITES. The
 // modules keep to a form this can join without a bundler: one-line
 // `import { ... } from './x.js'`, and `export` only in front of top-level
 // declarations (names unique across src/).
@@ -31,15 +31,15 @@ export function bundle() {
     const text = fs.readFileSync(path.join(SRC, name + '.js'), 'utf8');
     for (const line of text.split('\n'))
       if (/^\s*(import|export)\b/.test(line) && !IMPORT.test(line) &&
-          !/^export (function|const|let|class) /.test(line) && line !== 'export default STUDIO;')
+          !/^export (function|const|let|class) /.test(line) && line !== 'export default SPRITES;')
         throw new Error(`src/${name}.js: "${line.trim()}" is not a form scripts/build.mjs can join`);
     const body = text.split('\n')
-      .filter((l) => !IMPORT.test(l) && l !== 'export default STUDIO;')
+      .filter((l) => !IMPORT.test(l) && l !== 'export default SPRITES;')
       .map((l) => l.replace(/^export (function|const|let|class) /, '$1 '))
       .join('\n');
     return `// ---- src/${name}.js\n${body}`;
   });
-  return `(function () {\n'use strict';\n${parts.join('\n')}\nglobalThis.STUDIO = STUDIO;\n})();\n`;
+  return `(function () {\n'use strict';\n${parts.join('\n')}\nglobalThis.SPRITES = SPRITES;\n})();\n`;
 }
 
 // The page with its placeholders filled; </ is written <\/ so nothing ends the script early.
@@ -54,7 +54,7 @@ function page(file, fills) {
 
 function main() {
   const out = process.argv[2] || path.join(ROOT, 'dist');
-  const html = page('page/index.html', [['/*STUDIO_JS*/', bundle()],
+  const html = page('page/index.html', [['/*SPRITES_JS*/', bundle()],
     ['/*APP_JS*/', fs.readFileSync(path.join(ROOT, 'page', 'app.js'), 'utf8')]]);
   fs.mkdirSync(out, { recursive: true });
   fs.writeFileSync(path.join(out, 'index.html'), html);

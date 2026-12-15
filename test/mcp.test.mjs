@@ -23,7 +23,7 @@ const check = (ok, what) => { checks++; if (!ok) { failed++; console.log('FAIL',
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'minoarc-mcp-'));
 const root = path.join(tmp, 'root'), outside = path.join(tmp, 'outside');
 fs.mkdirSync(path.join(root, 'sub'), { recursive: true }); fs.mkdirSync(outside);
-fs.writeFileSync(path.join(outside, 'secret.rgfx'), S.writeRgfx(S.newProject()));
+fs.writeFileSync(path.join(outside, 'secret.rgfx'), S.writeRgfx(S.newGraphics()));
 fs.writeFileSync(path.join(root, 'notes.txt'), 'keep me');
 fs.symlinkSync(path.join(outside, 'secret.rgfx'), path.join(root, 'link.rgfx'));
 fs.symlinkSync(outside, path.join(root, 'out'));
@@ -54,7 +54,7 @@ try {
   // ---- 1. the handshake and the tool list
   const init = await rpc('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'test', version: '1' } });
   const ir = init.result;
-  check(ir.protocolVersion === '2025-06-18' && ir.capabilities.tools.listChanged === false && ir.serverInfo.name === 'minoarc-studio', 'initialize: the client\'s protocol version, tools, server name');
+  check(ir.protocolVersion === '2025-06-18' && ir.capabilities.tools.listChanged === false && ir.serverInfo.name === 'minoarc-sprites', 'initialize: the client\'s protocol version, tools, server name');
   check(ir.serverInfo.version === JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8')).version && /saveFile/.test(ir.instructions), 'initialize: version from package.json, instructions');
   check((await rpc('initialize', { protocolVersion: '1999-01-01' })).result.protocolVersion === '2025-11-25', 'initialize: an unknown version gets the latest');
   check((await rpc('initialize', { protocolVersion: '2025-03-26' })).result.protocolVersion === '2025-03-26', 'initialize: 2025-03-26 accepted');
@@ -62,9 +62,9 @@ try {
   check(JSON.stringify((await rpc('ping')).result) === '{}', 'ping');
   const tools = (await rpc('tools/list', {})).result.tools, by = new Map(tools.map((t) => [t.name, t]));
   const want = S.API_TOOLS.filter((t) => !t.page).map((t) => t.name);
-  check(tools.length === want.length && want.every((n) => by.has(n)), `tools/list: the studio's tools and the file tools (${tools.length})`);
+  check(tools.length === want.length && want.every((n) => by.has(n)), `tools/list: the editor's tools and the file tools (${tools.length})`);
   check(!by.has('captureView') && by.has('openFile') && by.has('saveFile'), 'tools/list: no page tools; openFile and saveFile');
-  check(by.get('getProject').annotations.readOnlyHint === true && by.get('deleteSprite').annotations.destructiveHint === true && by.get('addSprite').annotations.destructiveHint === false, 'annotations: readOnlyHint, destructiveHint');
+  check(by.get('getGraphics').annotations.readOnlyHint === true && by.get('deleteSprite').annotations.destructiveHint === true && by.get('addSprite').annotations.destructiveHint === false, 'annotations: readOnlyHint, destructiveHint');
   check(by.get('renameSprite').annotations.idempotentHint === true && by.get('addSprite').annotations.idempotentHint === false, 'annotations: idempotentHint');
   check(by.get('exportPng').annotations.readOnlyHint === false && by.get('exportPng').inputSchema.properties.path && by.get('saveFile').annotations.destructiveHint === true, 'tools that write files are not read-only; path fields');
   check(tools.every((t) => t.title && t.description && t.inputSchema.type === 'object' && !JSON.stringify(t.inputSchema).includes('fileOnly')), 'every tool: title, description, schema');
@@ -79,8 +79,8 @@ try {
   check(img && img.mimeType === 'image/png' && png.width === 16 && png.argb[2 * 16 + 2] >>> 24 === 255 && pic.structuredContent.width === 16 && !('dataUrl' in pic.structuredContent), 'renderPng: an image content item the model sees');
   const saved = await call('saveFile', { path: 'sub/hero.rgfx' });
   check(saved.structuredContent.path === 'sub/hero.rgfx' && S.readRgfx(fs.readFileSync(path.join(root, 'sub', 'hero.rgfx'))).sprites[1].name === 'hero', 'saveFile: a .rgfx file in the root');
-  await call('newProject', {});
-  check((await call('saveFile', {})).isError, 'saveFile: after newProject a path is needed');
+  await call('newGraphics', {});
+  check((await call('saveFile', {})).isError, 'saveFile: after newGraphics a path is needed');
   const opened = await call('openFile', { path: 'sub/hero.rgfx' });
   check(!opened.isError && opened.structuredContent.sprites.length === 2 && opened.structuredContent.path === 'sub/hero.rgfx', 'openFile: a .rgfx file');
   await call('renameSprite', { sprite: 1, name: 'heroine' });
@@ -95,7 +95,7 @@ try {
   check(bin.structuredContent.bytes === 64 && fs.statSync(path.join(root, 'hero.bin')).size === 64, 'exportBin: to a file');
   const b64 = await call('exportPng', { sprite: 1 });
   check(b64.content[0].type === 'image', 'exportPng without a path: an image');
-  check(data(await call('undo', {})).done && (await call('getProject', {})).structuredContent.tileSets.length === 1, 'undo in the server\'s memory');
+  check(data(await call('undo', {})).done && (await call('getGraphics', {})).structuredContent.tileSets.length === 1, 'undo in the server\'s memory');
   const bad = await call('addSprite', { width: 0 });
   check(bad.isError === true && bad.content[0].text === 'input.width must be from 1 to 256, not 0.', 'a tool error: isError with the message');
 
@@ -120,7 +120,7 @@ try {
   check((await rpc('resources/list', {})).error.code === -32601, 'an unknown method: -32601');
   check((await rpc('tools/call', { name: 'noSuchTool', arguments: {} })).error.code === -32602, 'an unknown tool: -32602');
   check((await rpc('tools/call', { arguments: {} })).error.code === -32602, 'tools/call without a name: -32602');
-  check((await rpc('tools/call', { name: 'getProject', arguments: [1] })).error.code === -32602, 'arguments not an object: -32602');
+  check((await rpc('tools/call', { name: 'getGraphics', arguments: [1] })).error.code === -32602, 'arguments not an object: -32602');
   const parse = await send('{"jsonrpc":"2.0","id":', null);
   check(parse.error.code === -32700 && parse.id === null, 'a line that is not JSON: -32700');
   const batch = await new Promise((resolve) => {

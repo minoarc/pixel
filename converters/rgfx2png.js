@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // SPDX-License-Identifier: GPL-3.0-only
 // Write the pictures of a Minoarc graphics file (.rgfx) as PNGs, with the
-// same code the studio exports with (src/):
+// same code the editor exports with (src/):
 //
 //     node converters/rgfx2png.js file.rgfx [-o DIR] [--cols N] [--raw] [--list]
 //

@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // SPDX-License-Identifier: GPL-3.0-only
-// The studio's tools for MCP clients (Claude Code and others), on graphics
+// The editor's tools for MCP clients (Claude Code and others), on graphics
 // files on disk:
 //
 //     node mcp/server.mjs [--root DIR]        (npm run mcp; DIR: the current folder if left out)
@@ -9,8 +9,8 @@
 // transport, JSON-RPC 2.0 messages one a line. stdout carries nothing else;
 // what the server has to say goes to stderr.
 //
-// The tools are the studio's own (src/api.js), the ones document.minoarc.studio
-// and WebMCP offer in the page, on one project held in memory with its undo
+// The tools are the editor's own (src/api.js), the ones document.minoarc.sprites
+// and WebMCP offer in the page, on one graphics file held in memory with its undo
 // steps, plus openFile and saveFile, and paths for importPng, exportPng and
 // exportBin. Files are read and written only inside the root folder
 // (mcp/files.mjs). No shell, no network.
@@ -24,10 +24,10 @@ import { rootFiles } from './files.mjs';
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const VERSION = JSON.parse(fs.readFileSync(path.join(HERE, '..', 'package.json'), 'utf8')).version || '0.0.0';
 const PROTOCOLS = ['2025-11-25', '2025-06-18', '2025-03-26'];
-const log = (...a) => process.stderr.write(`minoarc-studio-mcp: ${a.join(' ')}\n`);
+const log = (...a) => process.stderr.write(`minoarc-sprites-mcp: ${a.join(' ')}\n`);
 
-const INSTRUCTIONS = `Minoarc studio: palettes, tile sets, sprites and animations for the Minoarc console, in .rgfx graphics files.
-The server holds one project in memory. Start with openFile (a .rgfx file, or a .png to import) or newProject, look with getProject,
+const INSTRUCTIONS = `Minoarc sprites: palettes, tile sets, sprites and animations for the Minoarc console, in .rgfx graphics files.
+The server holds one graphics file in memory. Start with openFile (a .rgfx file, or a .png to import) or newGraphics, look with getGraphics,
 change it with the other tools, and write it with saveFile. Every change can be undone with undo.
 Numbers count from 0; sizes and coordinates are pixels from the top left; animation times are ticks of 1/60 s.
 INDEXED8 pixels are colour numbers 0-255 of a palette bank (0 transparent); RGB565 and ARGB8888 pixels are "#rrggbb", "#rrggbbaa" or "transparent".
@@ -76,7 +76,7 @@ export function makeServer(rootDir) {
       case 'initialize': {
         const asked = params.protocolVersion;
         return reply({ protocolVersion: PROTOCOLS.includes(asked) ? asked : PROTOCOLS[0], capabilities: { tools: { listChanged: false } },
-          serverInfo: { name: 'minoarc-studio', title: 'Minoarc studio', version: VERSION }, instructions: INSTRUCTIONS });
+          serverInfo: { name: 'minoarc-sprites', title: 'Minoarc sprites', version: VERSION }, instructions: INSTRUCTIONS });
       }
       case 'ping': return reply({});
       case 'tools/list': return reply({ tools });

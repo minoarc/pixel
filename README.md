@@ -1,15 +1,15 @@
-# Minoarc studio
+# Minoarc sprites
 
 A sprite and tile editor for Minoarc graphics (`.rgfx`) that runs in the
 browser: draw palettes, tile sets, sprites and their animations, open and
 save graphics files, and import and export PNG pictures. Files are read in
 the browser and never uploaded.
 
-**Live:** https://minoarc.com/studio/
+**Live:** https://minoarc.com/sprites/
 
-## The project
+## The code
 
-A Node project with no dependencies (Node 24.22.1 or later):
+A Node package with no dependencies (Node 24.22.1 or later):
 
 | Path | What it is |
 | --- | --- |
@@ -51,10 +51,10 @@ the `PALT` colours to the frame's palette banks.
   transparent, colours from 16 palette banks of 256 ARGB8888), RGB565
   (little-endian uint16, magenta `0xF81F` transparent) and ARGB8888
   (little-endian `0xAARRGGBB`, alpha 0 transparent).
-- **`xSTD`** is the studio's private chunk (in the Minoarc chunk container,
+- **`xSTD`** is the editor's private chunk (in the Minoarc chunk container,
   tags starting with `x` are private, and readers skip them): the editor's
   state as JSON, the selected asset, tool, zoom, grids and colours, so a
-  project opens as it was left.
+  graphics file opens as it was left.
 - Reading checks every rule of the format: the header, every chunk's
   length, padding and CRC, the required `NAME` and `DVER` (1; another
   value is refused as an unsupported version, not as damage), the order of
@@ -62,12 +62,12 @@ the `PALT` colours to the frame's palette banks.
   field's range, exact lengths, and that every animation names a sprite
   and frames the file has.
 
-## The studio
+## The editor
 
-- **Project:** New, Open (`.rgfx`, or a PNG to import), Save and Save as
+- **Graphics:** New, Open (`.rgfx`, or a PNG to import), Save and Save as
   (back to the file through the File System Access API where the browser
   has it, a download elsewhere), and the file's name, author, licence,
-  date, version and notes. The last project is kept in the browser, so a
+  date, version and notes. The last graphics file is kept in the browser, so a
   reload loses nothing; New starts over.
 - **Assets:** lists of palette banks, tile sets, sprites and animations to
   add, duplicate, delete, rename and reorder; reordering or deleting
@@ -95,21 +95,21 @@ the `PALT` colours to the frame's palette banks.
   the same colour numbers), and the raw bytes of a tile set, a sprite or
   the palettes.
 
-Keys and the rest: F1 in the studio.
+Keys and the rest: F1 in the editor.
 
 ## Scripting and AI agents
 
-Everything the studio does is also a function: the page sets
-`document.minoarc.studio`, an object with one method a tool.
+Everything the editor does is also a function: the page sets
+`document.minoarc.sprites`, an object with one method a tool.
 `document.minoarc` is shared by the Minoarc pages (the tracker will add its
-own): the studio makes it only if it is missing and never replaces it. Each takes one input
+own): the editor makes it only if it is missing and never replaces it. Each takes one input
 object and returns a promise of plain JSON; bad input is refused with an
 Error that names the field, and a call that fails changes nothing. Every
-call that changes the project is one undo step, saved in the browser and
+call that changes the graphics file is one undo step, saved in the browser and
 drawn at once, so Undo in the editor takes it back.
 
 ```js
-const m = document.minoarc.studio;           // { version, app: 'studio', tools, call, webmcp, ...one method a tool }
+const m = document.minoarc.sprites;           // { version, app: 'sprites', tools, call, webmcp, ...one method a tool }
 const { index } = await m.addSprite({ name: 'hero', width: 32, height: 32 });
 await m.draw({ target: { sprite: index, frame: 0 }, ops: [
   { op: 'fillEllipse', x: 8, y: 2, x2: 23, y2: 17, colour: '#ffcc99' },
@@ -123,7 +123,7 @@ const { base64 } = await m.saveRgfx();       // the .rgfx file
 An agent that sees the page only in screenshots cannot look at the data URL
 `renderPng` returns; `showPreview` shows the same pictures (a sprite, a
 sheet, or an animation playing) in a window over the editor that follows
-the project, can be dragged by its title and is closed with its ×.
+the graphics file, can be dragged by its title and is closed with its ×.
 
 `m.tools` lists each tool's name, title, description, JSON Schema of its
 input and whether it only reads; `m.call(name, input)` calls one by name.
@@ -131,13 +131,13 @@ Numbers count from 0; sizes and coordinates are pixels, times ticks of
 1/60 s. [`docs/api.md`](docs/api.md) describes every tool and field; it is
 made from the tool table in `src/api.js` by `scripts/api-doc.mjs`, which
 also writes the list below (`npm run build` writes both, `npm test` checks
-them). In Node, `makeApi(memoryHost(project))` from `src/index.js` runs the
-same tools on a project in memory.
+them). In Node, `makeApi(memoryHost(graphics))` from `src/index.js` runs the
+same tools on a graphics file in memory.
 
 <!-- tools: made by scripts/api-doc.mjs -->
-- `getProject`: Describe the project
-- `setProjectInfo`: Set the project's name and details
-- `newProject`: Start a new project
+- `getGraphics`: Describe the graphics file
+- `setGraphicsInfo`: Set the graphics file's name and details
+- `newGraphics`: Start a new graphics file
 - `select`: Select what the editor shows
 - `getPalette`: Read a palette bank
 - `setColours`: Set colours of a palette bank
@@ -173,14 +173,14 @@ same tools on a project in memory.
 - `renameAnimation`: Rename a animation
 - `moveAnimation`: Move a animation in the list
 - `animationAt`: Which frame an animation shows at a time
-- `saveRgfx`: The project as a .rgfx file
+- `saveRgfx`: The graphics file as .rgfx bytes
 - `openRgfx`: Open a .rgfx file
 - `importPng`: Import a PNG picture
 - `exportPng`: Export a PNG picture
 - `exportBin`: Export raw bytes
 - `renderPng`: Draw a picture to look at
 - `openFile`: Open a file (MCP server only)
-- `saveFile`: Save the project to a file (MCP server only)
+- `saveFile`: Save the graphics file to disk (MCP server only)
 - `undo`: Undo
 - `redo`: Redo
 - `setTool`: Pick a drawing tool (page only)
@@ -192,11 +192,11 @@ same tools on a project in memory.
 
 **WebMCP.** Where the browser has WebMCP, the page registers the same tools
 as WebMCP tools of the same names, so an AI agent in the browser can use the
-studio. In the `registerTool` and `provideContext` forms a result is MCP
+editor. In the `registerTool` and `provideContext` forms a result is MCP
 content, and a picture (`renderPng`, `exportPng`, `captureView`) comes as an
 image item rather than a data URL in text, so the agent can look at what it
 drew. The status bar shows "WebMCP: N tools registered (form)" at its
-right end, and `document.minoarc.studio.webmcp` tells which form was found. WebMCP is in an origin
+right end, and `document.minoarc.sprites.webmcp` tells which form was found. WebMCP is in an origin
 trial in Chrome 149 and Edge 150; to try it locally, enable
 `chrome://flags/#enable-webmcp-testing` (in Edge, `edge://flags`). The page
 takes the API in whichever of its shapes the browser has: `window.toolManager`,
@@ -207,16 +207,16 @@ takes the API in whichever of its shapes the browser has: `window.toolManager`,
 
 `mcp/server.mjs` is a local MCP server for graphics files on disk: the same
 tools, from the same table, for Claude Code and other MCP clients. It holds
-one project in memory (undo and redo work as in the page) and adds
+one graphics file in memory (undo and redo work as in the page) and adds
 `openFile` (a `.rgfx` file, or a `.png` imported with `importPng`'s
 options), `saveFile` (to the opened file, or a new path), and paths for
 `importPng`, `exportPng` and `exportBin`. `renderPng` returns the picture as
 an image, so the model sees what it drew. It needs Node 24.22.1 or later
-(the project's `engines`; older versions are not tested) and nothing else:
+(the package's `engines`; older versions are not tested) and nothing else:
 no packages to install. The client starts it:
 
 ```sh
-claude mcp add minoarc-studio -- node /path/to/studio/mcp/server.mjs --root /path/to/your/graphics
+claude mcp add minoarc-sprites -- node /path/to/sprites/mcp/server.mjs --root /path/to/your/graphics
 ```
 
 Other MCP clients take the same command in their configuration:
@@ -224,9 +224,9 @@ Other MCP clients take the same command in their configuration:
 ```json
 {
   "mcpServers": {
-    "minoarc-studio": {
+    "minoarc-sprites": {
       "command": "node",
-      "args": ["/path/to/studio/mcp/server.mjs", "--root", "/path/to/your/graphics"]
+      "args": ["/path/to/sprites/mcp/server.mjs", "--root", "/path/to/your/graphics"]
     }
   }
 }
@@ -262,7 +262,7 @@ sheets (`--cols N`), with `--raw` also their bytes and the palettes, and
 
 ## Tests
 
-`npm test` checks the library: a project with every chunk kind and every
+`npm test` checks the library: a graphics file with every chunk kind and every
 pixel format is written, read back the same and written again byte for byte
 the same, its chunks in order and laid out field by field as the format
 says; damaged files are refused for their reason (header, CRC, cut off,
@@ -276,7 +276,7 @@ data reads in Node's zlib. Drawing, sheets, duplicate tiles, animation
 timing and the remapping of animations are checked, and so are both
 converters end to end, and the page's joined copy of the library.
 
-`test/api.test.mjs` calls every tool of the API on a project in memory,
+`test/api.test.mjs` calls every tool of the API on a graphics file in memory,
 with bad input of every kind refused by name; undo and redo of API calls,
 and a failed call changing nothing; WebMCP registration in each of its
 three shapes (and none) through fakes, with calls and errors through each;
@@ -295,5 +295,5 @@ Pages (`.github/workflows/pages.yml`). Pull requests run the tests only.
 
 ## Licences
 
-- **The studio, the library, the converters and the tests:** GPL-3.0-only
+- **The editor, the library, the converters and the tests:** GPL-3.0-only
   (`LICENSE`).
