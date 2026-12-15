@@ -130,8 +130,15 @@
   dialog .sub { color: var(--dim); font-size: 12.5px; margin: 0 0 10px; }
   dialog.small { width: min(480px, calc(100vw - 32px)); }
   dialog .opts { display: flex; flex-direction: column; gap: 4px; margin: 8px 0; }
-  #import .imgrow { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 14px; align-items: start; }
-  #i-prev { max-width: 200px; max-height: 160px; }
+  #import { width: min(720px, 94vw); }
+  #i-view { position: relative; align-self: center; width: fit-content; margin: 6px auto; background: var(--panel2); }
+  #i-view canvas { display: block; }
+  #i-grid { position: absolute; inset: 0; pointer-events: none; }
+  #i-cut { color: var(--cur); margin: 4px 0; }
+  #i-warn { color: var(--fx); margin: 0 0 6px; }
+  #i-warn:empty, #i-note:empty { display: none; }
+  #import [hidden] { display: none; }
+  #import select:disabled, #import input:disabled { opacity: 0.55; }
   .xlist { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 8px 12px; align-items: center; }
   .xlist .help { margin: 0; }
   #help { width: min(900px, calc(100vw - 32px)); }
@@ -267,22 +274,21 @@
 <dialog id="import">
   <h3>Import a picture</h3>
   <p class="sub" id="i-what"></p>
-  <div class="imgrow">
-    <canvas id="i-prev" class="px"></canvas>
-    <div>
-      <div class="form">
-        <label for="i-target">Into</label><select id="i-target"></select>
-        <label for="i-size">Tiles</label><select id="i-size"><option value="8">8 × 8</option><option value="16">16 × 16</option></select>
-        <label for="i-fw">Frames</label><span class="pair"><input type="number" id="i-fw" min="1" max="256"> × <input type="number" id="i-fh" min="1" max="256"></span>
-        <label for="i-format">Format</label><select id="i-format"><option value="2">INDEXED8</option><option value="0">RGB565</option><option value="1">ARGB8888</option></select>
-        <label for="i-colours">Colours</label><select id="i-colours"></select>
-      </div>
-      <div class="opts">
-        <label class="inline"><input type="checkbox" id="i-dither"> dither (Floyd-Steinberg) when colours are matched to a bank</label>
-        <label class="inline"><input type="checkbox" id="i-skip"> leave out empty tiles</label>
-        <label class="inline"><input type="checkbox" id="i-dedupe"> leave out duplicate tiles</label>
-      </div>
-    </div>
+  <div id="i-view"><canvas id="i-prev" class="px"></canvas><canvas id="i-grid"></canvas></div>
+  <p class="mono" id="i-cut"></p>
+  <p class="note warn" id="i-warn"></p>
+  <div class="form">
+    <label for="i-target">Into</label><select id="i-target"></select>
+    <label for="i-size" class="r-tiles">Tile size</label><select id="i-size" class="r-tiles"><option value="8">8 × 8</option><option value="16">16 × 16</option></select>
+    <label for="i-fw" class="r-frames">Frame size</label><span class="pair r-frames"><input type="number" id="i-fw" min="1" max="256"> × <input type="number" id="i-fh" min="1" max="256"> pixels</span>
+    <label for="i-nx" class="r-frames">Frames</label><span class="pair r-frames"><input type="number" id="i-nx" min="1"> across × <input type="number" id="i-ny" min="1"> down</span>
+    <label for="i-format">Format</label><select id="i-format"><option value="2">INDEXED8</option><option value="0">RGB565</option><option value="1">ARGB8888</option></select>
+    <label for="i-colours">Colours</label><select id="i-colours"></select>
+  </div>
+  <div class="opts">
+    <label class="inline"><input type="checkbox" id="i-dither"> dither (Floyd-Steinberg) when colours are matched to a bank</label>
+    <label class="inline r-tiles"><input type="checkbox" id="i-skip"> leave out empty tiles</label>
+    <label class="inline r-tiles"><input type="checkbox" id="i-dedupe"> leave out duplicate tiles</label>
   </div>
   <p class="note" id="i-note"></p>
   <div class="row end">
