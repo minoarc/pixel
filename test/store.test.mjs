@@ -1,0 +1,50 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// Tests for the shared project store, run by `npm test`, with Node:
+//   1. lib/ holds byte-for-byte copies of the shared library's files, when
+//      the library folder (../library/src) is there; CI has no such folder,
+//      so there this check is skipped and says so;
+//   2. the store copy loads as a classic script and offers what the page uses;
+//   3. the built page holds the store, ahead of the editor.
+
+import fs from 'fs';
+import path from 'path';
+import vm from 'vm';
+import { fileURLToPath } from 'url';
+
+const ROOT = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
+const { FILES, LIBRARY } = await import('../scripts/sync-library.mjs');
+let checks = 0, failed = 0;
+function check(ok, what) { checks++; if (!ok) { failed++; console.error('FAIL ' + what); } }
+
+// ---------------------------------------------------------------- 1. the copies
+if (fs.existsSync(LIBRARY)) {
+  for (const f of FILES) {
+    const a = fs.readFileSync(path.join(LIBRARY, f)), b = fs.readFileSync(path.join(ROOT, 'lib', f));
+    check(Buffer.compare(a, b) === 0, `lib/${f} is the shared library's file byte for byte (npm run sync-library)`);
+  }
+} else console.log(`skipped: the shared library is not at ${LIBRARY}, so lib/ is not compared with it`);
+
+// ---------------------------------------------------------------- 2. the store loads
+{
+  const box = { crypto: globalThis.crypto };
+  box.globalThis = box;
+  vm.runInNewContext(fs.readFileSync(path.join(ROOT, 'lib', 'minoarc-store.js'), 'utf8'), box);
+  const M = box.MinoarcStore;
+  check(!!M, 'the store sets globalThis.MinoarcStore');
+  for (const k of ['open', 'newId', 'persist', 'listen', 'tell', 'listProjects', 'getProject', 'newProject',
+    'listFiles', 'getFile', 'putFile', 'deleteFile', 'countFiles'])
+    check(M && typeof M[k] === 'function', `the store has ${k}`);
+  check(M && M.DB_NAME === 'minoarc' && M.DB_VERSION === 1, 'the store opens the database minoarc, version 1');
+}
+
+// ---------------------------------------------------------------- 3. the build
+{
+  const { pageHtml } = await import('../scripts/build.mjs');
+  const html = pageHtml();
+  const store = html.indexOf('globalThis.MinoarcStore = {'), app = html.indexOf('const M = MinoarcStore');
+  check(store > 0, 'the built page holds the store');
+  check(app > store, 'the store comes before the editor in the built page');
+}
+
+console.log(`${checks - failed}/${checks} store checks passed`);
+if (failed) process.exit(1);

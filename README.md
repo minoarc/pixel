@@ -21,6 +21,7 @@ A Node package with no dependencies (Node 24.22.1 or later):
 | `scripts/api-doc.mjs` | writes `docs/api.md` and the tool list in this README from the tool table |
 | `docs/api.md` | every tool of the API, with its input fields |
 | `scripts/serve.mjs` | serves `dist/` on `127.0.0.1` to try the page over http |
+| `lib/minoarc-store.js` | the shared project store, a byte-for-byte copy from minoarc/library: `npm run sync-library` (`scripts/sync-library.mjs`) refreshes it, and a test fails when the copy drifts; never edit it here |
 | `test/` | the tests |
 | `.github/workflows/pages.yml` | tests every push and pull request; on `main`, builds the page and publishes it to GitHub Pages |
 
@@ -67,8 +68,20 @@ the `PALT` colours to the frame's palette banks.
 - **Graphics:** New, Open (`.rgfx`, or a PNG to import), Save and Save as
   (back to the file through the File System Access API where the browser
   has it, a download elsewhere), and the file's name, author, licence,
-  date, version and notes. The last graphics file is kept in the browser, so a
-  reload loses nothing; New starts over.
+  date, version and notes.
+- **Projects:** graphics files are kept in the browser, in projects of the
+  shared Minoarc store that the tracker and the studio project manager
+  (https://minoarc.com/studio/) use too, as `docs/projects.md` of
+  minoarc/library describes. Without a project in the address the page
+  asks for one: pick a project kept in this browser, or make a new one. The
+  address holds the project and the graphics file
+  (`?project=…&graphics=…`), so a reload, a bookmark or a second tab lands
+  in the same place. The dropdown beside the Graphics header switches
+  between the project's graphics files or makes a new one, and Delete
+  removes the open one. New and Open add a graphics file to the project and
+  keep the one open before. A graphics file changed in another tab is not
+  saved over until you choose which version to keep. Renaming, deleting,
+  exporting and importing whole projects belong to the studio.
 - **Assets:** lists of palette banks, tile sets, sprites and animations to
   add, duplicate, delete, rename and reorder; reordering or deleting
   sprites and frames keeps the animations showing the same pictures.
@@ -106,7 +119,10 @@ own): the editor makes it only if it is missing and never replaces it. Each take
 object and returns a promise of plain JSON; bad input is refused with an
 Error that names the field, and a call that fails changes nothing. Every
 call that changes the graphics file is one undo step, saved in the browser and
-drawn at once, so Undo in the editor takes it back.
+drawn at once, so Undo in the editor takes it back. In a project, `newGraphics`
+and `openRgfx` add a graphics file to the project instead of replacing one;
+`listFiles` and `switchFile` list the project's graphics files and open
+another.
 
 ```js
 const m = document.minoarc.sprites;           // { version, app: 'sprites', tools, call, webmcp, ...one method a tool }
@@ -188,6 +204,8 @@ same tools on a graphics file in memory.
 - `setView`: Zoom and grids (page only)
 - `showPreview`: Show a picture in a window (page only)
 - `captureView`: A picture of the editor's canvas (page only)
+- `listFiles`: List the graphics files in the project (page only)
+- `switchFile`: Work on another graphics file (page only)
 <!-- /tools -->
 
 **WebMCP.** Where the browser has WebMCP, the page registers the same tools

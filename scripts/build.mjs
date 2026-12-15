@@ -5,8 +5,9 @@
 //
 //     node scripts/build.mjs [out dir]        (npm run build)
 //
-// dist/index.html is page/index.html with the graphics library and the
-// editor (page/app.js) inlined; docs/api.md and the README's tool list are
+// dist/index.html is page/index.html with the graphics library, the shared
+// project store (lib/minoarc-store.js, a copy kept by scripts/sync-library.mjs)
+// and the editor (page/app.js) inlined; docs/api.md and the README's tool list are
 // written from the tool table (scripts/api-doc.mjs).
 // The library is src/, ES modules: bundle() joins them, in the order
 // index.js imports them, into one script that sets globalThis.SPRITES. The
@@ -52,10 +53,14 @@ function page(file, fills) {
   return html;
 }
 
+// The whole page, as dist/index.html holds it.
+export const pageHtml = () => page('page/index.html', [['/*SPRITES_JS*/', bundle()],
+  ['/*MINOARC_STORE*/', fs.readFileSync(path.join(ROOT, 'lib', 'minoarc-store.js'), 'utf8')],
+  ['/*APP_JS*/', fs.readFileSync(path.join(ROOT, 'page', 'app.js'), 'utf8')]]);
+
 function main() {
   const out = process.argv[2] || path.join(ROOT, 'dist');
-  const html = page('page/index.html', [['/*SPRITES_JS*/', bundle()],
-    ['/*APP_JS*/', fs.readFileSync(path.join(ROOT, 'page', 'app.js'), 'utf8')]]);
+  const html = pageHtml();
   fs.mkdirSync(out, { recursive: true });
   fs.writeFileSync(path.join(out, 'index.html'), html);
   // docs/api.md and the README's tool list, from the same tool table

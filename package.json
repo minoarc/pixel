@@ -9,10 +9,11 @@
   "bin": { "minoarc-sprites-mcp": "mcp/server.mjs" },
   "scripts": {
     "build": "node scripts/build.mjs",
-    "test": "node test/library.test.mjs && node test/api.test.mjs && node test/mcp.test.mjs",
+    "test": "node test/library.test.mjs && node test/api.test.mjs && node test/mcp.test.mjs && node test/store.test.mjs",
     "mcp": "node mcp/server.mjs",
     "serve": "node scripts/serve.mjs",
     "png2rgfx": "node converters/png2rgfx.js",
-    "rgfx2png": "node converters/rgfx2png.js"
+    "rgfx2png": "node converters/rgfx2png.js",
+    "sync-library": "node scripts/sync-library.mjs"
   }
 }
