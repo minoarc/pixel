@@ -186,7 +186,10 @@ same tools on a project in memory.
 
 **WebMCP.** Where the browser has WebMCP, the page registers the same tools
 as WebMCP tools of the same names, so an AI agent in the browser can use the
-studio; the status bar shows "WebMCP: N tools registered (form)" at its
+studio. In the `registerTool` and `provideContext` forms a result is MCP
+content, and a picture (`renderPng`, `exportPng`, `captureView`) comes as an
+image item rather than a data URL in text, so the agent can look at what it
+drew. The status bar shows "WebMCP: N tools registered (form)" at its
 right end, and `document.minoarc.studio.webmcp` tells which form was found. WebMCP is in an origin
 trial in Chrome 149 and Edge 150; to try it locally, enable
 `chrome://flags/#enable-webmcp-testing` (in Edge, `edge://flags`). The page

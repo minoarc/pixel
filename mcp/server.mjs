@@ -61,15 +61,6 @@ export function makeServer(rootDir) {
     return { name: t.name, title: t.title, description: t.description, inputSchema: t.inputSchema,
       annotations: { title: t.title, readOnlyHint: readOnly, destructiveHint: !readOnly && !!(d.destructive || writes), idempotentHint: !!(d.idempotent || d.readOnly), openWorldHint: false } };
   });
-  // A tool's result as MCP content: a picture as an image the model sees, the rest as JSON text and structured content.
-  const content = (r) => {
-    if (typeof r.dataUrl === 'string' && r.dataUrl.startsWith('data:image/png;base64,')) {
-      const { dataUrl, ...rest } = r;
-      return { content: [{ type: 'image', data: dataUrl.slice('data:image/png;base64,'.length), mimeType: 'image/png' }, { type: 'text', text: JSON.stringify(rest) }], structuredContent: rest };
-    }
-    return { content: [{ type: 'text', text: JSON.stringify(r) }], structuredContent: r };
-  };
-
   // One JSON-RPC message in, the answer out (null for a notification).
   async function handle(msg) {
     const isObj = msg && typeof msg === 'object' && !Array.isArray(msg);
@@ -94,7 +85,7 @@ export function makeServer(rootDir) {
         if (!table.has(params.name) || !tools.some((t) => t.name === params.name)) return fail(-32602, `There is no tool "${params.name}".`);
         if (params.arguments !== undefined && (typeof params.arguments !== 'object' || params.arguments === null || Array.isArray(params.arguments)))
           return fail(-32602, 'params.arguments must be an object.');
-        try { return reply(content(await api.call(params.name, params.arguments ?? {}))); } catch (e) {
+        try { return reply(S.mcpContent(await api.call(params.name, params.arguments ?? {}))); } catch (e) {
           return reply({ content: [{ type: 'text', text: e && e.message ? e.message : String(e) }], isError: true });
         }
       }
