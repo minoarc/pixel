@@ -6,7 +6,8 @@
 //     node scripts/build.mjs [out dir]        (npm run build)
 //
 // dist/index.html is page/index.html with the graphics library and the
-// editor (page/app.js) inlined.
+// editor (page/app.js) inlined; docs/api.md and the README's tool list are
+// written from the tool table (scripts/api-doc.mjs).
 // The library is src/, ES modules: bundle() joins them, in the order
 // index.js imports them, into one script that sets globalThis.STUDIO. The
 // modules keep to a form this can join without a bundler: one-line
@@ -16,6 +17,7 @@
 import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
+import { API_MD, README, apiDoc, readmeWith } from './api-doc.mjs';
 
 const ROOT = path.dirname(path.dirname(fileURLToPath(import.meta.url)));   // scripts/ is one below the root
 const SRC = path.join(ROOT, 'src');
@@ -56,6 +58,10 @@ function main() {
     ['/*APP_JS*/', fs.readFileSync(path.join(ROOT, 'page', 'app.js'), 'utf8')]]);
   fs.mkdirSync(out, { recursive: true });
   fs.writeFileSync(path.join(out, 'index.html'), html);
+  // docs/api.md and the README's tool list, from the same tool table
+  fs.mkdirSync(path.dirname(API_MD), { recursive: true });
+  fs.writeFileSync(API_MD, apiDoc());
+  fs.writeFileSync(README, readmeWith(fs.readFileSync(README, 'utf8')));
   console.log(`${path.join(out, 'index.html')}: ${Buffer.byteLength(html)} bytes`);
 }
 
