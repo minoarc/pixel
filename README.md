@@ -14,9 +14,12 @@ A Node project with no dependencies (Node 24.22.1 or later):
 | Path | What it is |
 | --- | --- |
 | `page/` | the page (`index.html`) and the editor (`app.js`) |
-| `src/` | the graphics library, ES modules: the chunk container (`container.js`), palettes and quantisation (`quantize.js`), the console's pixel formats (`pixels.js`), deflate decompression and compression (`inflate.js`, `deflate.js`), PNG reading and writing (`png.js`), `.rgfx` files (`rgfx.js`), drawing and sheets (`draw.js`), pictures to assets and back (`assets.js`); `index.js` gathers them as one object |
+| `src/` | the graphics library, ES modules: the chunk container (`container.js`), palettes and quantisation (`quantize.js`), the console's pixel formats (`pixels.js`), deflate decompression and compression (`inflate.js`, `deflate.js`), PNG reading and writing (`png.js`), `.rgfx` files (`rgfx.js`), drawing and sheets (`draw.js`), pictures to assets and back (`assets.js`), the tools for scripts and agents (`api.js`) and their WebMCP registration (`webmcp.js`); `index.js` gathers them as one object |
 | `converters/` | `png2rgfx.js` and `rgfx2png.js`: PNG pictures to graphics files and back from the command line, on the same library |
 | `scripts/build.mjs` | builds `dist/index.html`: the page with the library (its modules joined into one script) and the editor inlined |
+| `mcp/` | the MCP server (`server.mjs`) and its file access inside the root folder (`files.mjs`) |
+| `scripts/api-doc.mjs` | writes `docs/api.md` and the tool list in this README from the tool table |
+| `docs/api.md` | every tool of the API, with its input fields |
 | `scripts/serve.mjs` | serves `dist/` on `127.0.0.1` to try the page over http |
 | `test/` | the tests |
 | `.github/workflows/pages.yml` | tests every push and pull request; on `main`, builds the page and publishes it to GitHub Pages |
@@ -94,6 +97,145 @@ the `PALT` colours to the frame's palette banks.
 
 Keys and the rest: F1 in the studio.
 
+## Scripting and AI agents
+
+Everything the studio does is also a function: the page sets
+`document.minoarc.studio`, an object with one method a tool.
+`document.minoarc` is shared by the Minoarc pages (the tracker will add its
+own): the studio makes it only if it is missing and never replaces it. Each takes one input
+object and returns a promise of plain JSON; bad input is refused with an
+Error that names the field, and a call that fails changes nothing. Every
+call that changes the project is one undo step, saved in the browser and
+drawn at once, so Undo in the editor takes it back.
+
+```js
+const m = document.minoarc.studio;           // { version, app: 'studio', tools, call, webmcp, ...one method a tool }
+const { index } = await m.addSprite({ name: 'hero', width: 32, height: 32 });
+await m.draw({ target: { sprite: index, frame: 0 }, ops: [
+  { op: 'fillEllipse', x: 8, y: 2, x2: 23, y2: 17, colour: '#ffcc99' },
+  { op: 'fillRect', x: 10, y: 18, x2: 21, y2: 29, colour: 30 } ] });
+await m.addFrame({ sprite: index, copyOf: 0 });
+await m.addAnimation({ sprite: index, entries: [{ frame: 0, ticks: 10 }, { frame: 1, ticks: 10 }] });
+const { dataUrl } = await m.renderPng({ animation: 0, tick: 12, scale: 8 });
+const { base64 } = await m.saveRgfx();       // the .rgfx file
+```
+
+`m.tools` lists each tool's name, title, description, JSON Schema of its
+input and whether it only reads; `m.call(name, input)` calls one by name.
+Numbers count from 0; sizes and coordinates are pixels, times ticks of
+1/60 s. [`docs/api.md`](docs/api.md) describes every tool and field; it is
+made from the tool table in `src/api.js` by `scripts/api-doc.mjs`, which
+also writes the list below (`npm run build` writes both, `npm test` checks
+them). In Node, `makeApi(memoryHost(project))` from `src/index.js` runs the
+same tools on a project in memory.
+
+<!-- tools: made by scripts/api-doc.mjs -->
+- `getProject`: Describe the project
+- `setProjectInfo`: Set the project's name and details
+- `newProject`: Start a new project
+- `select`: Select what the editor shows
+- `getPalette`: Read a palette bank
+- `setColours`: Set colours of a palette bank
+- `addBank`: Add a palette bank
+- `deleteBank`: Delete a palette bank
+- `setFirstBank`: Number the banks from another first bank
+- `addSprite`: Add a sprite
+- `duplicateSprite`: Duplicate a sprite
+- `deleteSprite`: Delete a sprite
+- `renameSprite`: Rename a sprite
+- `moveSprite`: Move a sprite in the list
+- `setSprite`: Change a sprite's size, origin, format or bank
+- `addFrame`: Add a frame to a sprite
+- `deleteFrame`: Delete a frame of a sprite
+- `moveFrame`: Move a frame of a sprite
+- `addTileSet`: Add a tile set
+- `duplicateTileSet`: Duplicate a tile set
+- `deleteTileSet`: Delete a tile set
+- `renameTileSet`: Rename a tile set
+- `moveTileSet`: Move a tile set in the list
+- `setTileSet`: Change a tile set's tile size, count, format or bank
+- `dedupeTiles`: Leave out repeated tiles
+- `getPixels`: Read pixels
+- `setPixels`: Write pixels
+- `draw`: Draw shapes
+- `flip`: Flip a frame or tile
+- `rotate`: Turn a frame or tile
+- `shift`: Shift a frame or tile
+- `addAnimation`: Add an animation
+- `setAnimation`: Change an animation
+- `duplicateAnimation`: Duplicate a animation
+- `deleteAnimation`: Delete a animation
+- `renameAnimation`: Rename a animation
+- `moveAnimation`: Move a animation in the list
+- `animationAt`: Which frame an animation shows at a time
+- `saveRgfx`: The project as a .rgfx file
+- `openRgfx`: Open a .rgfx file
+- `importPng`: Import a PNG picture
+- `exportPng`: Export a PNG picture
+- `exportBin`: Export raw bytes
+- `renderPng`: Draw a picture to look at
+- `openFile`: Open a file (MCP server only)
+- `saveFile`: Save the project to a file (MCP server only)
+- `undo`: Undo
+- `redo`: Redo
+- `setTool`: Pick a drawing tool (page only)
+- `setDrawColours`: Set the drawing colours (page only)
+- `setView`: Zoom and grids (page only)
+- `captureView`: A picture of the editor's canvas (page only)
+<!-- /tools -->
+
+**WebMCP.** Where the browser has WebMCP, the page registers the same tools
+as WebMCP tools of the same names, so an AI agent in the browser can use the
+studio; the status bar shows "WebMCP: N tools registered (form)" at its
+right end, and `document.minoarc.studio.webmcp` tells which form was found. WebMCP is in an origin
+trial in Chrome 149 and Edge 150; to try it locally, enable
+`chrome://flags/#enable-webmcp-testing` (in Edge, `edge://flags`). The page
+takes the API in whichever of its shapes the browser has: `window.toolManager`,
+`modelContext.registerTool` or `modelContext.provideContext` (on
+`navigator`, `document` or `window`). Without WebMCP nothing changes.
+
+## Use with Claude Code
+
+`mcp/server.mjs` is a local MCP server for graphics files on disk: the same
+tools, from the same table, for Claude Code and other MCP clients. It holds
+one project in memory (undo and redo work as in the page) and adds
+`openFile` (a `.rgfx` file, or a `.png` imported with `importPng`'s
+options), `saveFile` (to the opened file, or a new path), and paths for
+`importPng`, `exportPng` and `exportBin`. `renderPng` returns the picture as
+an image, so the model sees what it drew. It needs Node 24.22.1 or later
+(the project's `engines`; older versions are not tested) and nothing else:
+no packages to install. The client starts it:
+
+```sh
+claude mcp add minoarc-studio -- node /path/to/studio/mcp/server.mjs --root /path/to/your/graphics
+```
+
+Other MCP clients take the same command in their configuration:
+
+```json
+{
+  "mcpServers": {
+    "minoarc-studio": {
+      "command": "node",
+      "args": ["/path/to/studio/mcp/server.mjs", "--root", "/path/to/your/graphics"]
+    }
+  }
+}
+```
+
+It speaks MCP over stdio (JSON-RPC 2.0, one message a line; protocol
+versions 2025-11-25, 2025-06-18 and 2025-03-26) and logs only to stderr, so
+start it with `node` as above rather than `npm run mcp`, whose banner would
+go to stdout. Then ask for things like "open sprites/hero.rgfx, add a
+frame where the hero waves, show me the animation and save it".
+
+**What it may touch.** Every path is taken relative to the root folder
+(`--root`, the current folder if left out) and refused if it leaves the
+root, before or after symbolic links are resolved; a tool reads and writes
+only its own kind of file (`.rgfx`, `.png`, `.bin`), so it never writes over
+a file of another kind, even through a link with a matching name. Files
+above 64 MB are not read. The server runs no shell and uses no network.
+
 ## Converters
 
 `converters/png2rgfx.js` turns a PNG into a tile set (`--tile 8` or `16`;
@@ -124,6 +266,18 @@ transparency, read back pixel for pixel; written PNGs read back and their
 data reads in Node's zlib. Drawing, sheets, duplicate tiles, animation
 timing and the remapping of animations are checked, and so are both
 converters end to end, and the page's joined copy of the library.
+
+`test/api.test.mjs` calls every tool of the API on a project in memory,
+with bad input of every kind refused by name; undo and redo of API calls,
+and a failed call changing nothing; WebMCP registration in each of its
+three shapes (and none) through fakes, with calls and errors through each;
+and `docs/api.md` and the tool list above in step with the tool table.
+`test/mcp.test.mjs` starts the MCP server on a folder made for the test and
+speaks to it as a client: the handshake and protocol versions, the tool list
+and its annotations, tools that draw, render (an image item), save, open,
+import and export files, paths out of the root, through links and with the
+wrong extension refused, protocol errors, and stdout holding nothing but
+JSON-RPC messages.
 
 ## Publishing
 
