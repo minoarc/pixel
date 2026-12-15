@@ -70,7 +70,7 @@ const b64 = (bytes) => Buffer.from(bytes).toString('base64');
   check(m.tools.length === S.API_TOOLS.filter((t) => !t.page && !t.files).length, 'without the page or files, their tools are left out');
   check(!m.tools.find((t) => t.name === 'exportPng').inputSchema.properties.path && !JSON.stringify(m.tools).includes('fileOnly'), 'without files, no path fields');
   check(m.tools.every((t) => typeof m[t.name] === 'function' && same(Object.keys(t), ['name', 'title', 'description', 'inputSchema', 'readOnly'])), 'one method a tool; tools list name, title, description, schema, readOnly');
-  const withPage = S.makeApi(S.memoryHost(), { setTool: () => ({ tool: 'x' }), setView: () => ({}), setDrawColours: () => ({}), captureView: () => ({ dataUrl: '' }) });
+  const withPage = S.makeApi(S.memoryHost(), { setTool: () => ({ tool: 'x' }), setView: () => ({}), setDrawColours: () => ({}), captureView: () => ({ dataUrl: '' }), showPreview: () => ({}) });
   check(withPage.tools.length === S.API_TOOLS.filter((t) => !t.files).length, 'with the page, every tool but the file tools');
   check(same(await withPage.setTool({ tool: 'line' }), { tool: 'x' }), 'a page tool runs what the page gives');
   await refuses(withPage.setTool({ tool: 'brush' }), ['input.tool', '"pencil"'], 'page tools have their input checked too');

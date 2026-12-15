@@ -96,6 +96,12 @@
   .thumb canvas.px { width: 48px; height: 48px; object-fit: contain; }
   .anim-ed { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 12px; align-items: start; }
   .entries { font-size: 13px; }
+  /* An animation: only the entry list scrolls; its buttons and the preview stay in place. */
+  #strip.anim { overflow: hidden; }
+  #strip.anim .anim-ed { height: 100%; grid-template-rows: minmax(0, 1fr); }
+  #strip.anim .preview { overflow: hidden; }
+  .anim-list { display: flex; flex-direction: column; height: 100%; min-height: 0; }
+  .anim-list .entries { flex: 1; min-height: 0; overflow: auto; }
   .entry { display: flex; gap: 6px; align-items: center; padding: 2px 4px; border-radius: 6px; cursor: pointer; }
   .entry.sel { background: var(--curcell); }
   .entry .n { font: 12px var(--mono); color: var(--faint); width: 26px; }
@@ -159,6 +165,16 @@
   footer #webmcp { font: 12.5px var(--mono); color: var(--vol); white-space: nowrap; border-left: 1px solid var(--line); padding-left: 12px; }
   footer #webmcp.error { color: var(--warn); }
   footer #webmcp[hidden] { display: none; }
+  /* The preview window (showPreview): a picture for agents that see the page in screenshots. */
+  #apv { position: fixed; z-index: 20; top: 64px; right: 310px; min-width: 160px; max-width: calc(100vw - 16px); max-height: calc(100vh - 16px);
+         display: flex; flex-direction: column; background: var(--panel); border: 1px solid var(--cur); border-radius: 8px; box-shadow: 0 8px 28px rgba(0, 0, 0, .5); }
+  #apv[hidden] { display: none; }
+  #apv .bar { display: flex; gap: 8px; align-items: center; padding: 4px 6px 4px 10px; border-bottom: 1px solid var(--line); cursor: move; user-select: none; touch-action: none; }
+  #apv .bar span { flex: 1; font-size: 12.5px; color: var(--dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #apv .bar button { width: 24px; height: 24px; padding: 0; line-height: 1; border-radius: 50%; }
+  #apv .body { overflow: auto; padding: 8px; min-height: 0; }
+  #apv .body canvas { margin: 0 auto; }
+  #apv .mono { padding: 0 10px 6px; }
   .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
 </style>
 </head>
@@ -264,6 +280,11 @@
 </div>
 <footer id="foot"><span id="status">Ready.</span><span id="pos"></span><span id="webmcp" hidden></span></footer>
 
+<div id="apv" hidden role="dialog" aria-label="Preview">
+  <div class="bar" id="apv-bar"><span id="apv-title">Preview</span><button type="button" id="apv-x" title="Close">×</button></div>
+  <div class="body"><canvas id="apv-cv" class="px"></canvas></div>
+  <div class="mono" id="apv-info"></div>
+</div>
 <dialog id="ask" class="small">
   <h3 id="a-title"></h3>
   <p class="sub" id="a-text"></p>

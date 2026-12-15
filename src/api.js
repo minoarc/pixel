@@ -823,7 +823,7 @@ export const API_TOOLS = [
       return { base64: bytesToBase64(bytes), bytes: bytes.length };
     } },
   { name: 'renderPng', title: 'Draw a picture to look at', readOnly: true,
-    description: 'Returns an RGBA PNG to look at, as the console draws it: a sprite frame (or all its frames side by side), a tile (or the whole tile set as a sheet of 16 tiles a row), or the frame an animation shows tick ticks (1/60 s) after it starts. Scaled up scale times; transparent pixels stay transparent, or show background ("#rrggbb"). Returns a data URL with the size in pixels.',
+    description: 'Returns an RGBA PNG to look at, as the console draws it: a sprite frame (or all its frames side by side), a tile (or the whole tile set as a sheet of 16 tiles a row), or the frame an animation shows tick ticks (1/60 s) after it starts. Scaled up scale times; transparent pixels stay transparent, or show background ("#rrggbb"). Returns a data URL with the size in pixels. In the page, showPreview shows the same pictures in a window, to see them in a screenshot.',
     inputSchema: sObj({ sprite: S_SPRITE, frame: S_FRAME, tileSet: S_TILESET, tile: S_TILE, animation: S_ANIM, tick: sInt('Animation: ticks of 1/60 s since it started.', 0, 2147483647, 0),
       scale: S_SCALE(4, 32), background: sStr('A colour "#rrggbb" behind transparent pixels; none if left out.') }),
     run(input, { p }) {
@@ -888,6 +888,11 @@ export const API_TOOLS = [
   { name: 'setView', title: 'Zoom and grids', readOnly: false, page: true, bare: true,
     description: 'Sets the editor\'s zoom (screen pixels a picture pixel, 1 to 64; 0 fits the picture to the window), the pixel grid, the tile grid and onion skin (the previous frame shown faintly). Returns the zoom in use and the settings.',
     inputSchema: sObj({ zoom: sInt('Screen pixels a picture pixel, 1 to 64; 0 to fit.', 0, 64), grid: sBool('The pixel grid.'), tileGrid: sBool('The tile grid.'), onion: sBool('Onion skin.') }) },
+  { name: 'showPreview', title: 'Show a picture in a window', readOnly: false, page: true, bare: true,
+    description: 'Shows a picture in a preview window over the editor, for an agent that sees the page only in screenshots (renderPng returns the picture as data, which such an agent cannot look at): a sprite frame, or all its frames side by side; a tile, or the whole tile set as a sheet; or an animation, playing at the console\'s speed. The window follows changes to the project, can be dragged by its title and is closed with its x or close: true. Returns what it shows and its size in screen pixels.',
+    inputSchema: sObj({ sprite: S_SPRITE, frame: S_FRAME, tileSet: S_TILESET, tile: S_TILE, animation: S_ANIM,
+      scale: sInt('Each pixel drawn as scale x scale screen pixels, 1 to 32; 0 or left out fits the picture to about 480 x 360.', 0, 32, 0),
+      close: sBool('Close the window instead.') }) },
   { name: 'captureView', title: 'A picture of the editor\'s canvas', readOnly: true, page: true,
     description: 'Returns what the editor\'s canvas shows now (the picture at its zoom, with grids and selection) as a PNG data URL, with its size in screen pixels.',
     inputSchema: sObj({}) },

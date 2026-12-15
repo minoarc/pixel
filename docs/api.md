@@ -68,6 +68,7 @@ base64 or data URLs.
 - [`setTool`](#settool): Pick a drawing tool
 - [`setDrawColours`](#setdrawcolours): Set the drawing colours
 - [`setView`](#setview): Zoom and grids
+- [`showPreview`](#showpreview): Show a picture in a window
 - [`captureView`](#captureview): A picture of the editor's canvas
 
 ### getProject
@@ -627,7 +628,7 @@ Returns the bytes a game copies to video memory, base64-encoded: a tile set's ti
 
 **Draw a picture to look at.** Reads only.
 
-Returns an RGBA PNG to look at, as the console draws it: a sprite frame (or all its frames side by side), a tile (or the whole tile set as a sheet of 16 tiles a row), or the frame an animation shows tick ticks (1/60 s) after it starts. Scaled up scale times; transparent pixels stay transparent, or show background ("#rrggbb"). Returns a data URL with the size in pixels.
+Returns an RGBA PNG to look at, as the console draws it: a sprite frame (or all its frames side by side), a tile (or the whole tile set as a sheet of 16 tiles a row), or the frame an animation shows tick ticks (1/60 s) after it starts. Scaled up scale times; transparent pixels stay transparent, or show background ("#rrggbb"). Returns a data URL with the size in pixels. In the page, showPreview shows the same pictures in a window, to see them in a screenshot.
 
 | Field | Type | Required | Description |
 | --- | --- | --- | --- |
@@ -725,6 +726,22 @@ Sets the editor's zoom (screen pixels a picture pixel, 1 to 64; 0 fits the pictu
 | `grid` | boolean | no | The pixel grid. |
 | `tileGrid` | boolean | no | The tile grid. |
 | `onion` | boolean | no | Onion skin. |
+
+### showPreview
+
+**Show a picture in a window.** Page only (the editor itself, not the project).
+
+Shows a picture in a preview window over the editor, for an agent that sees the page only in screenshots (renderPng returns the picture as data, which such an agent cannot look at): a sprite frame, or all its frames side by side; a tile, or the whole tile set as a sheet; or an animation, playing at the console's speed. The window follows changes to the project, can be dragged by its title and is closed with its x or close: true. Returns what it shows and its size in screen pixels.
+
+| Field | Type | Required | Description |
+| --- | --- | --- | --- |
+| `sprite` | integer 0 to 65535 | no | The sprite's number, from 0. |
+| `frame` | integer 0 to 65534 | no | The frame's number in the sprite, from 0. |
+| `tileSet` | integer 0 to 65535 | no | The tile set's number, from 0. |
+| `tile` | integer 0 to 65535 | no | The tile's number in the tile set, from 0 (tile 0 is never drawn by the console). |
+| `animation` | integer 0 to 65535 | no | The animation's number, from 0. |
+| `scale` | integer 0 to 32 | no (0) | Each pixel drawn as scale x scale screen pixels, 1 to 32; 0 or left out fits the picture to about 480 x 360. |
+| `close` | boolean | no | Close the window instead. |
 
 ### captureView
 
