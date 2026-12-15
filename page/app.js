@@ -252,6 +252,13 @@ function transform(op) {
 const scroller = $('scroller'), view = $('view'), spacer = $('spacer'), tmp = document.createElement('canvas');
 let geo = { ox: 0, oy: 0, z: 1 }, queued = false, checker = null, theme = null;
 const requestRender = () => { if (!queued) { queued = true; requestAnimationFrame(() => { queued = false; renderCanvas(); }); } };
+// The scroller's inner size in whole pixels, rounded down. clientWidth and clientHeight round
+// a fractional size to the nearest pixel, which can be up to half a pixel more than there is.
+function clientSize() {
+  const r = scroller.getBoundingClientRect();
+  return { cw: Math.floor(r.width - (scroller.offsetWidth - scroller.clientWidth)),
+    ch: Math.floor(r.height - (scroller.offsetHeight - scroller.clientHeight)) };
+}
 function readTheme() {
   const cs = getComputedStyle(document.documentElement), v = (n) => cs.getPropertyValue(n).trim();
   theme = { panel: v('--panel'), panel2: v('--panel2'), line: v('--line'), faint: v('--faint'), dim: v('--dim'), cur: v('--cur'),
@@ -264,14 +271,14 @@ function readTheme() {
   checker = c;
 }
 function fitZoom(sf) {
-  const cw = scroller.clientWidth - 2 * PAD, ch = scroller.clientHeight - 2 * PAD;
-  return clamp(Math.floor(Math.min(cw / sf.w, ch / sf.h)), 1, MAX_ZOOM);
+  const { cw, ch } = clientSize();
+  return clamp(Math.floor(Math.min((cw - 2 * PAD) / sf.w, (ch - 2 * PAD) / sf.h)), 1, MAX_ZOOM);
 }
 
 function renderCanvas() {
   if (!theme) readTheme();
   const sf = surface(), dpr = window.devicePixelRatio || 1;
-  const cw = scroller.clientWidth, ch = scroller.clientHeight;
+  const { cw, ch } = clientSize();
   if (view.width !== Math.round(cw * dpr) || view.height !== Math.round(ch * dpr)) {
     view.width = Math.round(cw * dpr); view.height = Math.round(ch * dpr);
     view.style.width = cw + 'px'; view.style.height = ch + 'px';
@@ -280,7 +287,7 @@ function renderCanvas() {
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   ctx.clearRect(0, 0, cw, ch);
   if (!sf) {
-    spacer.style.width = cw + 'px'; spacer.style.height = ch + 'px';
+    spacer.style.width = spacer.style.height = '0px';
     ctx.fillStyle = theme.dim; ctx.font = `13px ${theme.mono}`;
     ctx.fillText('Add a tile set or a sprite to draw on.', 20, 30);
     $('z-val').textContent = '';
@@ -289,7 +296,10 @@ function renderCanvas() {
   if (!ui.zoom) ui.zoom = fitZoom(sf);
   const z = ui.zoom, W = sf.w * z, H = sf.h * z;
   $('z-val').textContent = `${z}×`;
-  spacer.style.width = Math.max(W + 2 * PAD, cw) + 'px'; spacer.style.height = Math.max(H + 2 * PAD, ch) + 'px';
+  // The spacer gives the scroller the picture's size and never the scroller's own: sized from
+  // the scroller, a scroll bar coming or going changes the size it was made from, and the
+  // scroll bars can turn on and off every frame.
+  spacer.style.width = W + 2 * PAD + 'px'; spacer.style.height = H + 2 * PAD + 'px';
   const ox = (W + 2 * PAD <= cw ? Math.floor((cw - W) / 2) : PAD - scroller.scrollLeft);
   const oy = (H + 2 * PAD <= ch ? Math.floor((ch - H) / 2) : PAD - scroller.scrollTop);
   geo = { ox, oy, z };
@@ -375,7 +385,7 @@ function renderCanvas() {
   }
 }
 
-function setZoom(z, cx = scroller.clientWidth / 2, cy = scroller.clientHeight / 2) {
+function setZoom(z, cx = clientSize().cw / 2, cy = clientSize().ch / 2) {
   const sf = surface();
   if (!sf) return;
   z = clamp(Math.round(z), 1, MAX_ZOOM);
@@ -383,8 +393,9 @@ function setZoom(z, cx = scroller.clientWidth / 2, cy = scroller.clientHeight / 
   const fx = (cx - geo.ox) / geo.z, fy = (cy - geo.oy) / geo.z;
   ui.zoom = z;
   renderCanvas();
-  if (sf.w * z + 2 * PAD > scroller.clientWidth) scroller.scrollLeft = PAD + fx * z - cx;
-  if (sf.h * z + 2 * PAD > scroller.clientHeight) scroller.scrollTop = PAD + fy * z - cy;
+  const { cw, ch } = clientSize();
+  if (sf.w * z + 2 * PAD > cw) scroller.scrollLeft = PAD + fx * z - cx;
+  if (sf.h * z + 2 * PAD > ch) scroller.scrollTop = PAD + fy * z - cy;
   renderCanvas();
   store();
 }
