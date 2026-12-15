@@ -70,6 +70,8 @@ base64 or data URLs.
 - [`setView`](#setview): Zoom and grids
 - [`showPreview`](#showpreview): Show a picture in a window
 - [`captureView`](#captureview): A picture of the editor's canvas
+- [`listFiles`](#listfiles): List the graphics files in the project
+- [`switchFile`](#switchfile): Work on another graphics file
 
 ### getGraphics
 
@@ -98,7 +100,7 @@ Sets any of the graphics file's metadata: name (64 bytes of UTF-8 at most), auth
 
 **Start a new graphics file.** Changes the graphics file: one undo step.
 
-Replaces the graphics file with a new one: the default palette in bank 0, one tile set of 16 tiles of 8 x 8 pixels and one sprite of 16 x 16 pixels, both INDEXED8. Undo brings the old one back.
+Starts a new graphics file: the default palette in bank 0, one tile set of 16 tiles of 8 x 8 pixels and one sprite of 16 x 16 pixels, both INDEXED8. In the page with a project open it is added to the project, the one open before is kept, and the undo history starts afresh; elsewhere it replaces the graphics file and undo brings the old one back.
 
 No input: `{}`.
 
@@ -565,7 +567,7 @@ No input: `{}`.
 
 **Open a .rgfx file.** Changes the graphics file: one undo step.
 
-Replaces the graphics file with a .rgfx file given as base64 or a data URL. Undo brings the old graphics file back. Returns the opened graphics file.
+Opens a .rgfx file given as base64 or a data URL. In the page with a project open it is added to the project as a new graphics file, the one open before is kept, and the undo history starts afresh; elsewhere it replaces the graphics file and undo brings the old one back. Returns the opened graphics file.
 
 | Field | Type | Required | Description |
 | --- | --- | --- | --- |
@@ -750,3 +752,21 @@ Shows a picture in a preview window over the editor, for an agent that sees the 
 Returns what the editor's canvas shows now (the picture at its zoom, with grids and selection) as a PNG data URL, with its size in screen pixels.
 
 No input: `{}`.
+
+### listFiles
+
+**List the graphics files in the project.** Page only (the editor itself, not the graphics file).
+
+The graphics files kept in this browser in the open project, oldest first: id, name, file name, whether changed since last saved to disk, when last changed, and which one is open. newGraphics and openRgfx add a graphics file to the project; switchFile opens another.
+
+No input: `{}`.
+
+### switchFile
+
+**Work on another graphics file.** Page only (the editor itself, not the graphics file).
+
+Opens another graphics file of the project (an id from listFiles), where it was left; the one open now is kept first. The undo history starts afresh.
+
+| Field | Type | Required | Description |
+| --- | --- | --- | --- |
+| `id` | string | yes | The graphics file's id, from listFiles. |

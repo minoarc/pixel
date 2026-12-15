@@ -6,10 +6,15 @@
 // could still see it: snapshot() keeps a copy of its structure that shares
 // the pixel arrays, and own() copies an array before its first change after
 // a snapshot. So an undo step costs little more than the pixels that changed.
+//
+// Graphics files are kept in the browser, in a project of the shared Minoarc
+// store (lib/minoarc-store.js, docs/projects.md of minoarc/library) that the
+// tracker and the studio use too; the address holds both, ?project=…&graphics=….
 
 const S = SPRITES;
 const $ = (id) => document.getElementById(id);
-const COLS = S.TILE_SHEET_COLS, PAD = 24, MAX_ZOOM = 64, STORE = 'minoarc-sprites';
+const COLS = S.TILE_SHEET_COLS, PAD = 24, MAX_ZOOM = 64;
+const M = MinoarcStore;
 const IDX = S.VFMT_INDEXED8, T = S.TRANSPARENT;
 const TOOLS = [['pencil', 'B', '✎', 'Pencil'], ['eraser', 'E', '⌫', 'Eraser'], ['line', 'L', '╱', 'Line'],
   ['rect', 'R', '▭', 'Rectangle'], ['ellipse', 'O', '◯', 'Ellipse'], ['fill', 'G', '▧', 'Flood fill'],
@@ -28,7 +33,9 @@ const ui = { kind: 'sprite', index: 0, frame: 0, tile: 1, entry: 0, bankView: 0,
 let sel = null;              // { x, y, w, h, float: pixel values lifted or pasted, or null }
 let clip = null, drag = null, hover = null;
 let undoStack = [], redoStack = [], fresh = new WeakSet(), lastKey = null, lastTime = 0;
-let dirty = false, fileHandle = null, fileName = 'graphics.rgfx', storeFailed = false, version = 0;
+let dirty = false, fileHandle = null, fileName = 'graphics.rgfx', version = 0;
+// The open project { id, name } and graphics file { id, created } of the shared store, or null.
+let project = null, file = null, loadingFile = false, elsewhere = false;
 
 // ---------------------------------------------------------------- the graphics file and where we are
 
@@ -1293,8 +1300,11 @@ const HELP_TABS = {
       The editor keeps its own settings (tool, zoom, colours, what is selected) in a private chunk, <code>xSTD</code>, that other
       programs skip.</p>
     <p><b>Save</b> writes back to the file you opened where the browser allows it (Chrome, Edge); elsewhere it downloads the file.
-      <b>Open…</b> takes a .rgfx file or a PNG (imported). The page also remembers the last graphics file in this browser, so a reload
-      loses nothing; <b>New</b> starts over. Nothing is uploaded: everything stays on this computer.</p>
+      <b>Open…</b> takes a .rgfx file or a PNG (imported). Nothing is uploaded: everything stays on this computer.</p>
+    <p><b>Projects:</b> graphics files are kept in this browser, in a project shared with the tracker and the studio, so a reload
+      loses nothing. The dropdown beside <b>Graphics</b> switches to another graphics file of the project or makes a new one, and
+      <b>Delete</b> removes the open one. <b>New</b> and <b>Open…</b> add a graphics file to the project and keep the one open
+      before. Rename, delete, export and import whole projects in the studio, <a href="https://minoarc.com/studio/" target="_blank" rel="noopener">minoarc.com/studio</a>.</p>
     <p>The command-line converters <code>png2rgfx.js</code> and <code>rgfx2png.js</code> (in the sprites repository) do the same
       conversions as Import and Export.</p>`,
   Scripting: () => `
@@ -1344,7 +1354,8 @@ function setGraphics(p, name, handle) {
   applyEditor(p.editor);
   fix();
   dirty = false; version++;
-  renderAll(); store();
+  renderAll();
+  if (!loadingFile) store();
 }
 async function openBuffer(bytes, name, handle) {
   if (S.isPng(bytes)) {
@@ -1357,9 +1368,10 @@ async function openBuffer(bytes, name, handle) {
     return status(e.code === 'unsupported' ? `${name} is in a version this editor cannot read: ${e.message}.`
       : e.code === 'type' ? `${name} is not a Minoarc graphics file (.rgfx) or a PNG.` : `${name} is damaged: ${e.message}.`, true);
   }
-  if (dirty && !(await ask('Open another graphics file?', 'The changes to this one since it was last saved will be lost.', { ok: 'Open' }))) return;
+  if (!project && dirty && !(await ask('Open another graphics file?', 'The changes to this one since it was last saved will be lost.', { ok: 'Open' }))) return;
+  newFile();
   setGraphics(p, name, handle);
-  status(`Opened ${name}: ${p.tilesets.length} tile set${p.tilesets.length === 1 ? '' : 's'}, ${p.sprites.length} sprite${p.sprites.length === 1 ? '' : 's'}, ${p.anims.length} animation${p.anims.length === 1 ? '' : 's'}.`);
+  status(`Opened ${name}${project ? ` into ${project.name}` : ''}: ${p.tilesets.length} tile set${p.tilesets.length === 1 ? '' : 's'}, ${p.sprites.length} sprite${p.sprites.length === 1 ? '' : 's'}, ${p.anims.length} animation${p.anims.length === 1 ? '' : 's'}.`);
 }
 async function openFile() {
   if (window.showOpenFilePicker) {
@@ -1408,30 +1420,203 @@ async function save(as) {
   } catch (e) { if (e.name !== 'AbortError') status('Cannot save: ' + e.message, true); }
 }
 
-// The last graphics file, kept in this browser so a reload loses nothing.
-let storeTimer = 0;
-function store() { clearTimeout(storeTimer); storeTimer = setTimeout(storeNow, 400); }
-function storeNow() {
-  try {
-    const b = S.writeRgfx({ ...P, editor: editorState() });
-    let s = '';
-    for (let i = 0; i < b.length; i += 0x8000) s += String.fromCharCode.apply(null, b.subarray(i, i + 0x8000));
-    localStorage.setItem(STORE, btoa(s));
-    localStorage.setItem(STORE + '-name', fileName);
-    localStorage.setItem(STORE + '-dirty', dirty ? '1' : '');
-    storeFailed = false;
-  } catch (e) { storeFailed = true; }
+// ---------------------------------------------------------------- projects
+// The graphics file is kept in the browser as a file of the open project
+// (kind "graphics"): its .rgfx bytes as Save would write them now, with the
+// editor's state as the record's view. A change is kept 0.4 s after the last
+// one, and at once when the page goes away or out of sight.
+function setAddress() {
+  if (!project || !file) return;
+  const q = new URLSearchParams(location.search);
+  q.set('project', project.id); q.set('graphics', file.id);
+  const url = '?' + q.toString() + location.hash;
+  if (url !== location.search + location.hash) history.replaceState(null, '', url);
 }
-function restore() {
-  try {
-    const s = localStorage.getItem(STORE);
-    if (!s) return false;
-    const p = S.readRgfx(Uint8Array.from(atob(s), (c) => c.charCodeAt(0)));
-    setGraphics(p, localStorage.getItem(STORE + '-name') || 'graphics.rgfx');
-    dirty = !!localStorage.getItem(STORE + '-dirty');
-    return true;
-  } catch { return false; }
+// The open graphics file as a record of the store, made now.
+function graphicsRecord() {
+  const st = editorState();
+  return { id: file.id, project: project.id, kind: 'graphics', name: P.name || 'Untitled graphics', fileName: fileName || 'graphics.rgfx',
+    bytes: S.writeRgfx({ ...P, editor: st }), dirty, view: st, handle: fileHandle || null, created: file.created };
 }
+// The pictures alone, without the editor's state: what a change in another tab is compared on.
+const content = (p) => S.writeRgfx({ ...p, editor: {} });
+const sameBytes = (a, b) => a.length === b.length && a.every((v, i) => v === b[i]);
+let storeTimer = 0, keepFailed = false;
+function store() { if (!project || !file) return; clearTimeout(storeTimer); storeTimer = setTimeout(storeNow, 400); }
+// Keeps the open graphics file now, or rec, a record of one being left.
+async function storeNow(rec) {
+  if (!rec) { clearTimeout(storeTimer); storeTimer = 0; }
+  if (!project || (!rec && (!file || elsewhere))) return;
+  try {
+    const kept = await M.putFile(rec || graphicsRecord());
+    if (file && kept.id === file.id) setAddress();
+    keepFailed = false;
+    renderFileList();
+  } catch (e) {
+    if (!keepFailed) status(`Cannot keep the graphics file in this browser: ${e.message}. Save it to disk.`, true);
+    keepFailed = true;
+  }
+}
+// Before another graphics file takes the editor: the open one kept, and a new file of the project for the next.
+function newFile() {
+  if (!project) return;
+  if (file && !elsewhere) storeNow(graphicsRecord());
+  clearTimeout(storeTimer); storeTimer = 0;
+  file = { id: M.newId(), created: Date.now() }; elsewhere = false;
+}
+// A graphics file of the project into the editor, as it was left; a fresh undo history.
+async function loadFile(id) {
+  const rec = await M.getFile(id);
+  if (!rec || rec.project !== project.id || rec.kind !== 'graphics') throw new Error(`There is no graphics file ${id} in ${project.name}.`);
+  let p;
+  try { p = S.readRgfx(rec.bytes); } catch (e) { throw new Error(`${rec.name} cannot be read: ${e.message}.`); }
+  if (file && storeTimer && file.id !== rec.id) await storeNow();
+  loadingFile = true;
+  try {
+    file = { id: rec.id, created: rec.created }; elsewhere = false;
+    setGraphics(p, rec.fileName || 'graphics.rgfx', rec.handle);
+    applyEditor(rec.view);
+    dirty = !!rec.dirty;
+    renderAll();
+  } finally { loadingFile = false; }
+  setAddress();
+  renderFileList();
+  return rec;
+}
+async function renderFileList() {
+  showProject();
+  if (!project) return;
+  const files = (await M.listFiles(project.id, 'graphics')).sort((a, b) => a.created - b.created);
+  const opt = (value, text) => Object.assign(document.createElement('option'), { value, textContent: text });
+  const list = files.map((f) => opt(f.id, (f.name || 'Untitled graphics') + (f.dirty ? ' •' : '')));
+  if (file && !files.some((f) => f.id === file.id)) list.push(opt(file.id, (P.name || 'Untitled graphics') + (dirty ? ' •' : '')));   // not kept yet
+  $('gfxsel').replaceChildren(...list, opt('new', '+ New graphics file'));
+  if (file) $('gfxsel').value = file.id;
+  $('gfxsel').title = `The graphics files in ${project.name} (• changed since saved to disk): pick one to work on it, or make a new one`;
+}
+function showProject() {
+  $('projname').innerHTML = project ? `Project <b>${esc(project.name)}</b>` : '';
+  document.title = `${P.name || fileName}${project ? ' · ' + project.name : ''} · Minoarc sprites`;
+}
+// The project to work in: one of those already in this browser, newest first,
+// or a new one by name. The dialog closes only on a choice.
+async function askProject(unknown) {
+  const projects = await M.listProjects();
+  const counts = await Promise.all(projects.map((p) => M.countFiles(p.id)));
+  const missing = unknown ? `There is no project ${unknown} in this browser. ` : '';
+  const many = projects.length > 0;
+  $('np-title').textContent = many ? 'Projects' : 'New project';
+  $('np-what').textContent = missing + (many
+    ? 'Pick a project kept in this browser to work on its graphics files.'
+    : 'A project keeps your graphics files in this browser, so they are still here when you come back. Give it a name.');
+  $('np-newhead').hidden = $('np-list').hidden = !many;
+  const when = (t) => new Date(t).toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' });
+  const graphics = (n) => `${n || 0} graphics file${n === 1 ? '' : 's'}`;
+  return new Promise((resolve) => {
+    const d = $('newproj');
+    let chosen = null;
+    $('np-list').replaceChildren(...projects.map((p, i) => {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.innerHTML = `<span>${esc(p.name)}</span><span class="meta">${graphics(counts[i].graphics)} · ${when(p.updated)}</span>`;
+      b.title = `Open ${p.name}`;
+      b.onclick = () => { chosen = p; d.close(); };
+      return b;
+    }));
+    d.oncancel = (e) => e.preventDefault();
+    d.onclose = () => { if (chosen) resolve(chosen); else d.showModal(); };   // a browser may close it on Escape all the same
+    $('np-form').onsubmit = async (e) => {
+      e.preventDefault();
+      try { chosen = await M.newProject($('np-name').value.trim() || 'My project'); d.close(); }
+      catch (err) { $('np-what').textContent = `Cannot make the project: ${err.message}`; }
+    };
+    $('np-name').value = '';
+    d.showModal();
+    (many ? $('np-list').firstElementChild : $('np-name')).focus();
+  });
+}
+async function startProjects() {
+  try {
+    await M.open(() => status('A newer Minoarc page changed the project store: reload this page.', true));
+    M.persist();
+    const q = new URLSearchParams(location.search), want = q.get('project');
+    let p = want ? await M.getProject(want) : null;
+    if (!p) p = await askProject(want);
+    project = { id: p.id, name: p.name };
+    showProject();
+    const files = await M.listFiles(project.id, 'graphics'), id = q.get('graphics');
+    let rec = (id && files.find((f) => f.id === id)) || files[0];
+    const asked = !id || (!!rec && rec.id === id);
+    if (rec) {
+      try {
+        await loadFile(rec.id);
+        status(asked ? `Opened ${rec.name} in ${project.name}. F1 for help.` : `There is no graphics file ${id} in ${project.name}; opened its newest, ${rec.name}.`, !asked);
+      } catch (e) { status(e.message, true); rec = null; }
+    }
+    if (!rec) {
+      file = { id: M.newId(), created: Date.now() };
+      await storeNow();
+      status(asked ? `A new graphics file in ${project.name}: draw on the sprite, or pick the tile set on the left. F1 for help.`
+        : `There is no graphics file ${id} in ${project.name}; started a new one.`, !asked);
+    }
+    M.listen(fromOtherTab);
+  } catch (e) {
+    project = null; file = null; showProject();
+    status(`Graphics files cannot be kept in this browser (${e.message}): save them to disk.`, true);
+  }
+}
+async function fromOtherTab(m) {
+  if (!project || m.project !== project.id) return;
+  if (m.type === 'project-deleted') {
+    status(`${project.name} was deleted in another tab. Save this graphics file to disk to keep it.`, true);
+    clearTimeout(storeTimer); storeTimer = 0;
+    project = null; file = null;
+    showProject();
+    $('gfxsel').replaceChildren();
+    return;
+  }
+  if (m.type === 'project-changed') { const p = await M.getProject(project.id); if (p) project.name = p.name; }
+  if (file && m.file === file.id) {
+    if (m.type === 'file-deleted') status('This graphics file was deleted in another tab. Save it to disk to keep it, or it is kept again at your next change.', true);
+    else if (m.type === 'file-changed' && !elsewhere) {   // only the editor's state changed there: nothing to warn of
+      const rec = await M.getFile(file.id);
+      let theirs = null;
+      try { theirs = rec && content(S.readRgfx(rec.bytes)); } catch { theirs = null; }
+      if (theirs && !sameBytes(theirs, content(P))) { elsewhere = true; clearTimeout(storeTimer); storeTimer = 0; $('elsewhere').showModal(); }
+    }
+  }
+  renderFileList();
+}
+$('ew-load').onclick = async () => { $('elsewhere').close(); elsewhere = false; try { await loadFile(file.id); status('Loaded the version from the other tab.'); } catch (e) { status(e.message, true); } };
+$('ew-keep').onclick = () => { $('elsewhere').close(); elsewhere = false; storeNow(); status('Kept this version.'); };
+$('elsewhere').oncancel = (e) => e.preventDefault();
+$('gfxsel').onchange = async (e) => {
+  const v = e.target.value;
+  e.target.blur();
+  if (v === 'new') { await $('new').onclick(); renderFileList(); }
+  else if (!file || v !== file.id) try { const r = await loadFile(v); status(`Opened ${r.name}.`); } catch (err) { status(err.message, true); renderFileList(); }
+  scroller.focus({ preventScroll: true });
+};
+$('gfxdel').onclick = () => {
+  if (!project || !file) return;
+  $('gd-what').textContent = `${P.name || 'This graphics file'} is removed from ${project.name} in this browser. ${dirty ? 'It has changes not saved to disk. ' : ''}This cannot be undone.`;
+  $('gfxdelete').showModal();
+};
+$('gd-cancel').onclick = () => $('gfxdelete').close();
+$('gd-ok').onclick = async () => {
+  $('gfxdelete').close();
+  const gone = file, name = P.name || 'The graphics file';
+  clearTimeout(storeTimer); storeTimer = 0;
+  file = null;
+  try {
+    await M.deleteFile(gone.id);
+    const files = await M.listFiles(project.id, 'graphics');
+    if (files.length) await loadFile(files[0].id);
+    else { newFile(); setGraphics(S.newGraphics(), 'graphics.rgfx'); }
+    status(`Deleted ${name}.`);
+  } catch (e) { status(e.message, true); }
+};
+$('gfxdelete').addEventListener('close', () => scroller.focus({ preventScroll: true }));
 
 // ---------------------------------------------------------------- wiring
 
@@ -1443,9 +1628,10 @@ function renderAll() {
 }
 
 $('new').onclick = async () => {
-  if (dirty && !(await ask('Start a new graphics file?', 'The changes to this one since it was last saved will be lost.', { ok: 'New graphics file' }))) return;
+  if (!project && dirty && !(await ask('Start a new graphics file?', 'The changes to this one since it was last saved will be lost.', { ok: 'New graphics file' }))) return;
+  newFile();
   setGraphics(S.newGraphics(), 'graphics.rgfx');
-  status('A new graphics file: a 16 × 16 sprite and an 8 × 8 tile set, INDEXED8, with the default palette in bank 0.');
+  status(`A new graphics file${project ? ` in ${project.name}` : ''}: a 16 × 16 sprite and an 8 × 8 tile set, INDEXED8, with the default palette in bank 0.`);
 };
 $('open').onclick = openFile;
 $('file').onchange = async (e) => { const f = e.target.files[0]; e.target.value = ''; if (f) openBuffer(new Uint8Array(await f.arrayBuffer()), f.name); };
@@ -1462,7 +1648,11 @@ document.addEventListener('drop', async (e) => {
   const f = e.dataTransfer.files[0];
   if (f) openBuffer(new Uint8Array(await f.arrayBuffer()), f.name);
 });
-window.addEventListener('beforeunload', (e) => { storeNow(); if (dirty && storeFailed) { e.preventDefault(); e.returnValue = ''; } });
+// The editor's state and anything not yet kept, kept when the page goes away or out of sight;
+// without a project, a warning for changes not saved to disk.
+window.addEventListener('pagehide', () => storeNow());
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') storeNow(); });
+window.addEventListener('beforeunload', (e) => { if (!project && dirty) { e.preventDefault(); e.returnValue = ''; } });
 window.addEventListener('resize', requestRender);
 matchMedia('(prefers-color-scheme: light)').addEventListener('change', () => { theme = null; renderAll(); });
 
@@ -1551,10 +1741,14 @@ window.sprites = { get graphics() { return P; }, get geo() { return geo; }, ui, 
 // document.minoarc.sprites: the editor's tools (src/api.js) on this editor. Each change
 // is an undo step of the editor's own, saved in the browser and drawn at once.
 const KIND_API = { tileset: 'tileSet', sprite: 'sprite', anim: 'animation' }, KIND_UI = { tileSet: 'tileset', sprite: 'sprite', animation: 'anim' };
-let redoKept = [];
+let redoKept = [], replacedFrom = null;
 const pageHost = {
   graphics: () => P,
-  replace(p) { P = p; applyEditor(p.editor); ui.zoom = 0; },
+  // newGraphics and openRgfx: in a project, a new graphics file of it; the one open before is kept first.
+  replace(p) {
+    if (project) { replacedFrom = { file, fileName, fileHandle }; newFile(); fileName = 'graphics.rgfx'; fileHandle = null; }
+    P = p; applyEditor(p.editor); ui.zoom = 0;
+  },
   selection: () => ({ kind: KIND_API[ui.kind], index: ui.index, frame: ui.frame, tile: ui.tile, entry: ui.entry, bank: ui.bankView }),
   select(s) {
     const kind = s.kind ? KIND_UI[s.kind] : ui.kind, index = s.index ?? (kind !== ui.kind ? 0 : ui.index), moved = kind !== ui.kind || index !== ui.index;
@@ -1568,11 +1762,15 @@ const pageHost = {
   },
   snapshot() { commitFloat(); sel = null; redoKept = redoStack; snapshot(); },
   rollback() {
+    if (replacedFrom) { ({ file, fileName, fileHandle } = replacedFrom); replacedFrom = null; }
     const u = undoStack.pop();
     P = u.p; Object.assign(ui, u.at); redoStack = redoKept; fresh = new WeakSet();
     fix(); renderAll();
   },
-  changed() { fix(); changed(); renderAll(); },
+  changed() {
+    if (replacedFrom) { replacedFrom = null; undoStack = []; redoStack = []; fresh = new WeakSet(); }   // another file: a fresh history
+    fix(); changed(); renderAll();
+  },
   undo() { const had = undoStack.length > 0; undo(); return had; },
   redo() { const had = redoStack.length > 0; redo(); return had; },
   editorState,
@@ -1605,6 +1803,16 @@ const PAGE_RUNS = {
   captureView() {
     renderCanvas();
     return { dataUrl: view.toDataURL('image/png'), width: view.width, height: view.height };
+  },
+  async listFiles() {
+    const files = project ? (await M.listFiles(project.id, 'graphics')).sort((a, b) => a.created - b.created) : [];
+    return { project: project && { id: project.id, name: project.name },
+      files: files.map((f) => ({ id: f.id, name: f.name, fileName: f.fileName, dirty: !!f.dirty, updated: new Date(f.updated).toISOString(), open: !!file && f.id === file.id })) };
+  },
+  async switchFile({ id }) {
+    if (!project) throw new Error('No project is open.');
+    const r = await loadFile(id);
+    return { id: r.id, name: r.name };
   },
 };
 // ---------------------------------------------------------------- the preview window (showPreview)
@@ -1706,6 +1914,5 @@ try {
   }
 } catch (e) { minoarc.webmcp = { form: null, tools: 0, error: e.message }; showWebmcp('WebMCP: not registered', e.message, true); }
 
-if (restore()) status('Restored the last graphics file from this browser. New starts over.');
-else { renderAll(); status('A new graphics file: draw on the sprite, or pick the tile set on the left. F1 for help.'); }
-scroller.focus({ preventScroll: true });
+renderAll();
+startProjects().then(() => scroller.focus({ preventScroll: true }));

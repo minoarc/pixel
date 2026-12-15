@@ -4,7 +4,7 @@
 //      the library folder (../library/src) is there; CI has no such folder,
 //      so there this check is skipped and says so;
 //   2. the store copy loads as a classic script and offers what the page uses;
-//   3. the built page holds the store.
+//   3. the built page holds the store, ahead of the editor.
 
 import fs from 'fs';
 import path from 'path';
@@ -41,7 +41,9 @@ if (fs.existsSync(LIBRARY)) {
 {
   const { pageHtml } = await import('../scripts/build.mjs');
   const html = pageHtml();
-  check(html.indexOf('globalThis.MinoarcStore = {') > 0, 'the built page holds the store');
+  const store = html.indexOf('globalThis.MinoarcStore = {'), app = html.indexOf('const M = MinoarcStore');
+  check(store > 0, 'the built page holds the store');
+  check(app > store, 'the store comes before the editor in the built page');
 }
 
 console.log(`${checks - failed}/${checks} store checks passed`);
