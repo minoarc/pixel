@@ -9,11 +9,11 @@
 // project store (lib/minoarc-store.js, a copy kept by scripts/sync-library.mjs)
 // and the editor (page/app.js) inlined; docs/api.md and the README's tool list are
 // written from the tool table (scripts/api-doc.mjs).
-// The library is src/, ES modules: bundle() joins them, in the order
-// index.js imports them, into one script that sets globalThis.PIXELS. The
-// modules keep to a form this can join without a bundler: one-line
-// `import { ... } from './x.js'`, and `export` only in front of top-level
-// declarations (names unique across src/).
+// The library is src/, ES modules, with lib/chunks.mjs from minoarc/library:
+// bundle() joins them, in the order index.js imports them, into one script
+// that sets globalThis.PIXELS. The modules keep to a form this can join without
+// a bundler: one-line `import { ... } from './x.js'` (or '../lib/x.mjs'), and
+// `export` only in front of top-level declarations (names unique across them).
 
 import fs from 'fs';
 import path from 'path';
@@ -22,23 +22,24 @@ import { API_MD, README, apiDoc, readmeWith } from './api-doc.mjs';
 
 const ROOT = path.dirname(path.dirname(fileURLToPath(import.meta.url)));   // scripts/ is one below the root
 const SRC = path.join(ROOT, 'src');
-const IMPORT = /^import \{[^}]*\} from '\.\/[\w-]+\.js';$/;
+const IMPORT = /^import \{[^}]*\} from '(\.\/[\w-]+\.js|\.\.\/lib\/[\w-]+\.mjs)';$/;
 
-// src/ as one classic script: the modules in the order index.js imports them, then index.js.
+// src/ (and lib/chunks.mjs) as one classic script: the modules in the order index.js imports them, then index.js.
 export function bundle() {
   const index = fs.readFileSync(path.join(SRC, 'index.js'), 'utf8');
-  const order = [...index.matchAll(/^import \{[^}]*\} from '\.\/([\w-]+)\.js';$/gm)].map((m) => m[1]).concat('index');
+  const order = [...index.matchAll(/^import \{[^}]*\} from '(\.\/[\w-]+\.js|\.\.\/lib\/[\w-]+\.mjs)';$/gm)]
+    .map((m) => m[1].startsWith('./') ? 'src/' + m[1].slice(2) : m[1].slice(3)).concat('src/index.js');
   const parts = order.map((name) => {
-    const text = fs.readFileSync(path.join(SRC, name + '.js'), 'utf8');
+    const text = fs.readFileSync(path.join(ROOT, name), 'utf8');
     for (const line of text.split('\n'))
       if (/^\s*(import|export)\b/.test(line) && !IMPORT.test(line) &&
           !/^export (function|const|let|class) /.test(line) && line !== 'export default PIXELS;')
-        throw new Error(`src/${name}.js: "${line.trim()}" is not a form scripts/build.mjs can join`);
+        throw new Error(`${name}: "${line.trim()}" is not a form scripts/build.mjs can join`);
     const body = text.split('\n')
       .filter((l) => !IMPORT.test(l) && l !== 'export default PIXELS;')
       .map((l) => l.replace(/^export (function|const|let|class) /, '$1 '))
       .join('\n');
-    return `// ---- src/${name}.js\n${body}`;
+    return `// ---- ${name}\n${body}`;
   });
   return `(function () {\n'use strict';\n${parts.join('\n')}\nglobalThis.PIXELS = PIXELS;\n})();\n`;
 }

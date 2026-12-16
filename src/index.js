@@ -8,7 +8,7 @@
 // The modules of src/ as one object: `import PIXELS from` this file (Node),
 // or the page's inlined copy (scripts/build.mjs), which sets globalThis.PIXELS.
 
-import { FormatError, bytesText, concatBytes, crc32, readChunks, textBytes, writeChunks } from './container.js';
+import { FormatError, bytesText, concatBytes, crc32, readChunks, textBytes, writeChunks } from '../lib/chunks.mjs';
 import { EXTRA_COLOURS, defaultPalette, makePalette, medianCut, nearestIndex, quantize } from './quantize.js';
 import { BYTES_PER_PIXEL, FORMAT_NAMES, RGB565_TRANSPARENT, TRANSPARENT, VFMT_ARGB8888, VFMT_INDEXED8, VFMT_RGB565, argbToHex, argbToRgb565, argbToValue, convertPixels, fromArgb, hexToArgb, isTransparent, packPixels, rgb565ToArgb, toArgb, unpackPixels, validFormat, valueToArgb } from './pixels.js';
 import { adler32, inflate, zlibInflate } from './inflate.js';
