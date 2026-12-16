@@ -6,7 +6,7 @@
 import { cutSheet, sheetOf } from './draw.js';
 import { TRANSPARENT, VFMT_INDEXED8, convertPixels, fromArgb, toArgb } from './pixels.js';
 import { bankColours } from './rgfx.js';
-import { encodePng } from './png.js';
+import { encodePng } from '../lib/png.mjs';
 
 // Frames a row in a sheet (Export, the editor's sheet view): a tile set exported as a sheet is 16 tiles wide.
 export const SHEET_COLS = 16;

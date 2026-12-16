@@ -18,7 +18,7 @@
 
 import { defaultPalette, makePalette } from './quantize.js';
 import { FORMAT_NAMES, RGB565_TRANSPARENT, TRANSPARENT, VFMT_INDEXED8, VFMT_RGB565, argbToValue, rgb565ToArgb, toArgb } from './pixels.js';
-import { decodePng, encodePng } from './png.js';
+import { decodePng, encodePng } from '../lib/png.mjs';
 import { ANIM_LOOP, ANIM_PINGPONG, MAX_ENTRIES, MAX_FRAMES, animEntryAt, animPath, animPicture, applyOrder, bankColours, dateText, fitName, imageBytes, insertMap, moveOrder, newAnim, newGraphics, newImage, paletteBytes, readRgfx, remapFrames, remapImages, retileMap, textDate, tileSizeOf, writeRgfx } from './rgfx.js';
 import { cutSheet, dedupeFrames, ellipsePoints, flipH, flipV, floodPoints, linePoints, rectPoints, resizeBuffer, rotate90, sheetOf, shiftWrap } from './draw.js';
 import { convertImage, frameSheet, pictureFrames, sheetPng } from './assets.js';
