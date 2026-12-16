@@ -13,10 +13,11 @@ import { EXTRA_COLOURS, defaultPalette, makePalette, medianCut, nearestIndex, qu
 import { BYTES_PER_PIXEL, FORMAT_NAMES, RGB565_TRANSPARENT, TRANSPARENT, VFMT_ARGB8888, VFMT_INDEXED8, VFMT_RGB565, argbToHex, argbToRgb565, argbToValue, convertPixels, fromArgb, hexToArgb, isTransparent, packPixels, rgb565ToArgb, toArgb, unpackPixels, validFormat, valueToArgb } from './pixels.js';
 import { adler32, deflate, inflate, zlibDeflate, zlibInflate } from '../lib/deflate.mjs';
 import { decodePng, encodePng, isPng } from '../lib/png.mjs';
+import { base64ToBytes, bytesToBase64 } from '../lib/base64.mjs';
 import { ANIM_LOOP, ANIM_PINGPONG, MAX_ENTRIES, MAX_FRAMES, MAX_SIZE, NAME_BYTES, RGFX_DVER, EDITOR_TAG, IMAGE_TAG, animEntryAt, animPath, animPicture, applyOrder, bankColours, checkGraphics, dateText, fitName, imageBytes, insertMap, moveOrder, newAnim, newGraphics, newImage, orderMap, paletteBytes, readRgfx, remapFrames, remapImages, retileMap, textDate, tileSizeOf, writeRgfx } from './rgfx.js';
 import { allOf, cropBuffer, cutSheet, dedupeFrames, ellipsePoints, flipH, flipV, floodPoints, linePoints, rectPoints, resizeBuffer, rotate90, sameBuffer, sheetOf, shiftWrap } from './draw.js';
 import { SHEET_COLS, convertImage, frameSheet, pictureFrames, pictureValues, sheetPng } from './assets.js';
-import { API_TOOLS, API_VERSION, base64ToBytes, bytesToBase64, checkInput, colourHex, fixSelection, guessFrame, importPicture, makeApi, memoryHost, parseColour, pixelJson, pixelValue, graphicsSummary, retileImage, toolInfo } from './api.js';
+import { API_TOOLS, API_VERSION, checkInput, colourHex, fixSelection, guessFrame, importPicture, makeApi, memoryHost, parseColour, pixelJson, pixelValue, graphicsSummary, retileImage, toolInfo } from './api.js';
 import { mcpContent, registerWebMcp } from '../lib/webmcp.mjs';
 
 const PIXELS = {
