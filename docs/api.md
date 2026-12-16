@@ -1,4 +1,4 @@
-# The editor's API (version 1)
+# The editor's API (version 2)
 
 Made by `scripts/api-doc.mjs` from the tool table in `src/api.js`; do not edit by hand.
 
@@ -26,28 +26,22 @@ base64 or data URLs.
 - [`addBank`](#addbank): Add a palette bank
 - [`deleteBank`](#deletebank): Delete a palette bank
 - [`setFirstBank`](#setfirstbank): Number the banks from another first bank
-- [`addSprite`](#addsprite): Add a sprite
-- [`duplicateSprite`](#duplicatesprite): Duplicate a sprite
-- [`deleteSprite`](#deletesprite): Delete a sprite
-- [`renameSprite`](#renamesprite): Rename a sprite
-- [`moveSprite`](#movesprite): Move a sprite in the list
-- [`setSprite`](#setsprite): Change a sprite's size, origin, format or bank
-- [`addFrame`](#addframe): Add a frame to a sprite
-- [`deleteFrame`](#deleteframe): Delete a frame of a sprite
-- [`moveFrame`](#moveframe): Move a frame of a sprite
-- [`addTileSet`](#addtileset): Add a tile set
-- [`duplicateTileSet`](#duplicatetileset): Duplicate a tile set
-- [`deleteTileSet`](#deletetileset): Delete a tile set
-- [`renameTileSet`](#renametileset): Rename a tile set
-- [`moveTileSet`](#movetileset): Move a tile set in the list
-- [`setTileSet`](#settileset): Change a tile set's tile size, count, format or bank
-- [`dedupeTiles`](#dedupetiles): Leave out repeated tiles
+- [`addImage`](#addimage): Add an image
+- [`duplicateImage`](#duplicateimage): Duplicate a image
+- [`deleteImage`](#deleteimage): Delete a image
+- [`renameImage`](#renameimage): Rename a image
+- [`moveImage`](#moveimage): Move a image in the list
+- [`setImage`](#setimage): Change an image's size, frames, origin, format or bank
+- [`addFrame`](#addframe): Add a frame to an image
+- [`deleteFrame`](#deleteframe): Delete a frame of an image
+- [`moveFrame`](#moveframe): Move a frame of an image
+- [`dedupeFrames`](#dedupeframes): Leave out repeated frames
 - [`getPixels`](#getpixels): Read pixels
 - [`setPixels`](#setpixels): Write pixels
 - [`draw`](#draw): Draw shapes
-- [`flip`](#flip): Flip a frame or tile
-- [`rotate`](#rotate): Turn a frame or tile
-- [`shift`](#shift): Shift a frame or tile
+- [`flip`](#flip): Flip a frame
+- [`rotate`](#rotate): Turn a frame
+- [`shift`](#shift): Shift a frame
 - [`addAnimation`](#addanimation): Add an animation
 - [`setAnimation`](#setanimation): Change an animation
 - [`duplicateAnimation`](#duplicateanimation): Duplicate a animation
@@ -77,7 +71,7 @@ base64 or data URLs.
 
 **Describe the graphics file.** Reads only.
 
-Returns the graphics file: its name, author, description, licence, version and date; the palette banks; every tile set (format, tile size in pixels, bank, number of tiles), sprite (format, width and height in pixels, bank, number of frames, origin) and animation (sprite, loop, ping-pong, entries of frame and ticks of 1/60 s; a tile animation has tileSet and the animated tile instead of sprite, and entries of tile and ticks); and what the editor has selected. Everything is numbered from 0.
+Returns the graphics file: its name, author, description, licence, version and date; the palette banks; every image (format, width and height in pixels, bank, number of frames, origin, and tileSize 8 or 16 when it can be used as tiles, else null) and animation (image, tile it animates or 0, loop, ping-pong, entries of frame and ticks of 1/60 s); and what the editor has selected. An image is one kind of picture that a game uses as a sprite or, when it is 8 x 8 or 16 x 16, as tiles (frame n is tile n; tile 0 is the empty tile). Everything is numbered from 0.
 
 No input: `{}`.
 
@@ -100,7 +94,7 @@ Sets any of the graphics file's metadata: name (64 bytes of UTF-8 at most), auth
 
 **Start a new graphics file.** Changes the graphics file: one undo step.
 
-Starts a new graphics file: the default palette in bank 0, one tile set of 16 tiles of 8 x 8 pixels and one sprite of 16 x 16 pixels, both INDEXED8. In the page with a project open it is added to the project, the one open before is kept, and the undo history starts afresh; elsewhere it replaces the graphics file and undo brings the old one back.
+Starts a new graphics file: the default palette in bank 0, an image of 16 x 16 pixels and an image of 16 frames of 8 x 8 pixels (to draw tiles on), both INDEXED8. In the page with a project open it is added to the project, the one open before is kept, and the undo history starts afresh; elsewhere it replaces the graphics file and undo brings the old one back.
 
 No input: `{}`.
 
@@ -108,14 +102,13 @@ No input: `{}`.
 
 **Select what the editor shows.** Changes the editor, not the graphics file.
 
-Selects a tile set, sprite or animation in the editor, and the frame, tile, animation entry or palette bank shown. Fields left out stay as they are; changing kind or index starts at frame 0, tile 1 and entry 0. Does not change the graphics file. Returns the selection.
+Selects an image or an animation in the editor, and the frame, animation entry or palette bank shown. Fields left out stay as they are; changing kind or index starts at frame 0 and entry 0. Does not change the graphics file. Returns the selection.
 
 | Field | Type | Required | Description |
 | --- | --- | --- | --- |
-| `kind` | `"tileSet"` / `"sprite"` / `"animation"` | no | What to select. |
+| `kind` | `"image"` / `"animation"` | no | What to select. |
 | `index` | integer 0 to 65535 | no | Its number, from 0. |
-| `frame` | integer 0 to 65534 | no | The frame's number in the sprite, from 0. |
-| `tile` | integer 0 to 65535 | no | The tile's number in the tile set, from 0 (tile 0 is never drawn by the console). |
+| `frame` | integer 0 to 65534 | no | The frame's number in the image, from 0 (used as tiles, frame n is tile n). |
 | `entry` | integer 0 to 1023 | no | The animation entry, from 0. |
 | `bank` | integer 0 to 15 | no | A palette bank number, 0 to 15. |
 
@@ -155,7 +148,7 @@ Adds a palette bank after the last one: the default palette (0 transparent, 1-16
 
 **Delete a palette bank.** Changes the graphics file: one undo step.
 
-Deletes a palette bank. INDEXED8 tile sets and sprites that used it use the first bank instead; the banks after it move down one number, together with the assets that use them.
+Deletes a palette bank. INDEXED8 images that used it use the first bank instead; the banks after it move down one number, together with the assets that use them.
 
 | Field | Type | Required | Description |
 | --- | --- | --- | --- |
@@ -171,77 +164,79 @@ Sets the number of the file's first bank (usually 0); the other banks follow it,
 | --- | --- | --- | --- |
 | `first` | integer 0 to 15 | yes | The first bank's number, 0 to 15. |
 
-### addSprite
+### addImage
 
-**Add a sprite.** Changes the graphics file: one undo step.
+**Add an image.** Changes the graphics file: one undo step.
 
-Adds a sprite at the end of the list, with transparent frames, and selects it. Width and height are 1 to 256 pixels. An INDEXED8 sprite draws with a palette bank (the selected one if left out; a graphics file without a palette gets the default bank 0). Returns its number.
+Adds an image at the end of the list, with transparent frames, and selects it. An image is frames of width x height pixels (1 to 256 each way) that a game uses as a sprite or, when it is 8 x 8 or 16 x 16, as tiles (frame n is tile n, and tile 0 is the empty tile a tile map never draws). An INDEXED8 image draws with a palette bank (the selected one if left out; a graphics file without a palette gets the default bank 0). Returns its number.
 
 | Field | Type | Required | Description |
 | --- | --- | --- | --- |
-| `name` | string | no | Its name, 16 bytes of UTF-8 at most; "sprite" (numbered if taken) if left out. |
+| `name` | string | no | Its name, 16 bytes of UTF-8 at most; "image" (numbered if taken) if left out. |
 | `width` | integer 1 to 256 | no (16) | Width in pixels, 1 to 256. |
 | `height` | integer 1 to 256 | no (16) | Height in pixels, 1 to 256. |
 | `format` | `"INDEXED8"` / `"RGB565"` / `"ARGB8888"` | no ("INDEXED8") | The pixel format: INDEXED8 (a colour number 0-255 a pixel, 0 transparent, drawn with a palette bank), RGB565 (16-bit colour, magenta #ff00ff is transparent) or ARGB8888 (32-bit colour with alpha). |
 | `bank` | integer 0 to 15 | no | A palette bank number, 0 to 15. |
 | `frames` | integer 1 to 65535 | no (1) | How many frames, 1 to 65535. |
-| `originX` | integer -32768 to 32767 | no (0) | The origin (hot spot) from the left edge, in pixels; may lie outside the picture. |
+| `originX` | integer -32768 to 32767 | no (0) | The origin (hot spot) from the left edge, in pixels, where a game places it as a sprite; may lie outside the picture. |
 | `originY` | integer -32768 to 32767 | no (0) | The origin from the top edge, in pixels. |
 
-### duplicateSprite
+### duplicateImage
 
-**Duplicate a sprite.** Changes the graphics file: one undo step.
+**Duplicate a image.** Changes the graphics file: one undo step.
 
-Adds a copy of a sprite at the end of the list and selects it. Returns its number.
+Adds a copy of a image at the end of the list and selects it. Returns its number.
 
 | Field | Type | Required | Description |
 | --- | --- | --- | --- |
-| `sprite` | integer 0 to 65535 | yes | The sprite's number, from 0. |
+| `image` | integer 0 to 65535 | yes | The image's number, from 0. |
 | `name` | string | no | The copy's name; "<name> copy" if left out. |
 
-### deleteSprite
+### deleteImage
 
-**Delete a sprite.** Changes the graphics file: one undo step.
+**Delete a image.** Changes the graphics file: one undo step.
 
-Deletes a sprite; the ones after it move down one number. The animations that show it are deleted too; the others keep showing their sprites.
-
-| Field | Type | Required | Description |
-| --- | --- | --- | --- |
-| `sprite` | integer 0 to 65535 | yes | The sprite's number, from 0. |
-
-### renameSprite
-
-**Rename a sprite.** Changes the graphics file: one undo step.
-
-Gives a sprite a new name (at most 16 bytes of UTF-8).
+Deletes a image; the ones after it move down one number. The animations that show it are deleted too; the others keep showing their images.
 
 | Field | Type | Required | Description |
 | --- | --- | --- | --- |
-| `sprite` | integer 0 to 65535 | yes | The sprite's number, from 0. |
+| `image` | integer 0 to 65535 | yes | The image's number, from 0. |
+
+### renameImage
+
+**Rename a image.** Changes the graphics file: one undo step.
+
+Gives a image a new name (at most 16 bytes of UTF-8).
+
+| Field | Type | Required | Description |
+| --- | --- | --- | --- |
+| `image` | integer 0 to 65535 | yes | The image's number, from 0. |
 | `name` | string | yes | A name of at most 16 bytes of UTF-8. |
 
-### moveSprite
+### moveImage
 
-**Move a sprite in the list.** Changes the graphics file: one undo step.
+**Move a image in the list.** Changes the graphics file: one undo step.
 
-Moves a sprite to another place in the list; the ones between shift by one. Animations keep showing the same sprites. Returns the new order of numbers.
+Moves a image to another place in the list; the ones between shift by one. Animations keep showing the same images.
 
 | Field | Type | Required | Description |
 | --- | --- | --- | --- |
-| `sprite` | integer 0 to 65535 | yes | The sprite's number, from 0. |
+| `image` | integer 0 to 65535 | yes | The image's number, from 0. |
 | `to` | integer 0 to 65535 | yes | The number it gets, from 0. |
 
-### setSprite
+### setImage
 
-**Change a sprite's size, origin, format or bank.** Changes the graphics file: one undo step.
+**Change an image's size, frames, origin, format or bank.** Changes the graphics file: one undo step.
 
-Changes any of a sprite's properties. width and height (1-256 pixels) crop or pad every frame at the right and bottom with transparent pixels. originX and originY place the origin (hot spot). format converts every frame (to INDEXED8 by the nearest colours of the bank, optionally dithered). bank gives an INDEXED8 sprite another bank: its pixels keep their colour numbers (so its colours change), or with remap true are matched to the new bank's nearest colours.
+Changes any of an image's properties. width and height (1-256 pixels) crop or pad every frame at the right and bottom with transparent pixels. frames (1-65535) adds transparent frames at the end or removes frames from the end. tileSize (8 or 16, for an image of 8 x 8 or 16 x 16 tiles) re-cuts the tiles instead: 16 joins the frames after frame 0 four by four (1-4 become frame 1: top left, top right, bottom left, bottom right), 8 cuts each into four. originX and originY place the origin (hot spot). format converts every frame (to INDEXED8 by the nearest colours of the bank, optionally dithered). bank gives an INDEXED8 image another bank: its pixels keep their colour numbers (so its colours change), or with remap true are matched to the new bank's nearest colours. Animations follow the frames; entries of frames that are gone are dropped.
 
 | Field | Type | Required | Description |
 | --- | --- | --- | --- |
-| `sprite` | integer 0 to 65535 | yes | The sprite's number, from 0. |
+| `image` | integer 0 to 65535 | yes | The image's number, from 0. |
 | `width` | integer 1 to 256 | no | Width in pixels, 1 to 256. |
 | `height` | integer 1 to 256 | no | Height in pixels, 1 to 256. |
+| `frames` | integer 1 to 65535 | no | How many frames, 1 to 65535. |
+| `tileSize` | integer 8 to 16 | no | Re-cut 8 x 8 or 16 x 16 tiles to 8 or 16 pixels a side. |
 | `originX` | integer -32768 to 32767 | no | The origin from the left edge, in pixels. |
 | `originY` | integer -32768 to 32767 | no | The origin from the top edge, in pixels. |
 | `format` | `"INDEXED8"` / `"RGB565"` / `"ARGB8888"` | no | The pixel format: INDEXED8 (a colour number 0-255 a pixel, 0 transparent, drawn with a palette bank), RGB565 (16-bit colour, magenta #ff00ff is transparent) or ARGB8888 (32-bit colour with alpha). |
@@ -251,135 +246,60 @@ Changes any of a sprite's properties. width and height (1-256 pixels) crop or pa
 
 ### addFrame
 
-**Add a frame to a sprite.** Changes the graphics file: one undo step.
+**Add a frame to an image.** Changes the graphics file: one undo step.
 
-Inserts a frame into a sprite: transparent, or a copy of one of its frames. Animations keep showing the same pictures (their frame numbers after the new one go up by one). Returns the new frame's number.
+Inserts a frame into an image: transparent, or a copy of one of its frames. Animations keep showing the same pictures (their frame numbers after the new one go up by one). Returns the new frame's number.
 
 | Field | Type | Required | Description |
 | --- | --- | --- | --- |
-| `sprite` | integer 0 to 65535 | yes | The sprite's number, from 0. |
+| `image` | integer 0 to 65535 | yes | The image's number, from 0. |
 | `at` | integer 0 to 65534 | no | Where it goes, from 0; at the end if left out. |
 | `copyOf` | integer 0 to 65534 | no | A frame to copy; transparent if left out. |
 
 ### deleteFrame
 
-**Delete a frame of a sprite.** Changes the graphics file: one undo step.
+**Delete a frame of an image.** Changes the graphics file: one undo step.
 
-Deletes a frame; a sprite keeps at least one. Animation entries that showed it are dropped, and the others keep showing the same pictures.
+Deletes a frame; an image keeps at least one. Animation entries that showed it are dropped, and the others keep showing the same pictures.
 
 | Field | Type | Required | Description |
 | --- | --- | --- | --- |
-| `sprite` | integer 0 to 65535 | yes | The sprite's number, from 0. |
-| `frame` | integer 0 to 65534 | yes | The frame's number in the sprite, from 0. |
+| `image` | integer 0 to 65535 | yes | The image's number, from 0. |
+| `frame` | integer 0 to 65534 | yes | The frame's number in the image, from 0 (used as tiles, frame n is tile n). |
 
 ### moveFrame
 
-**Move a frame of a sprite.** Changes the graphics file: one undo step.
+**Move a frame of an image.** Changes the graphics file: one undo step.
 
-Moves a frame to another place in the sprite; animations keep showing the same pictures.
+Moves a frame to another place in the image; animations keep showing the same pictures.
 
 | Field | Type | Required | Description |
 | --- | --- | --- | --- |
-| `sprite` | integer 0 to 65535 | yes | The sprite's number, from 0. |
-| `frame` | integer 0 to 65534 | yes | The frame's number in the sprite, from 0. |
+| `image` | integer 0 to 65535 | yes | The image's number, from 0. |
+| `frame` | integer 0 to 65534 | yes | The frame's number in the image, from 0 (used as tiles, frame n is tile n). |
 | `to` | integer 0 to 65534 | yes | The number it gets, from 0. |
 
-### addTileSet
+### dedupeFrames
 
-**Add a tile set.** Changes the graphics file: one undo step.
+**Leave out repeated frames.** Changes the graphics file: one undo step.
 
-Adds a tile set of transparent tiles at the end of the list and selects it. Tiles are 8 x 8 or 16 x 16 pixels; tile 0 is included in the count and never drawn by the console. An INDEXED8 tile set draws with a palette bank (the selected one if left out). Returns its number.
-
-| Field | Type | Required | Description |
-| --- | --- | --- | --- |
-| `name` | string | no | Its name; "tiles" (numbered if taken) if left out. |
-| `tileSize` | integer 8 to 16 | no (8) | 8 or 16 pixels a side. |
-| `tiles` | integer 1 to 65536 | no (16) | How many tiles, tile 0 included, 1 to 65536. |
-| `format` | `"INDEXED8"` / `"RGB565"` / `"ARGB8888"` | no ("INDEXED8") | The pixel format: INDEXED8 (a colour number 0-255 a pixel, 0 transparent, drawn with a palette bank), RGB565 (16-bit colour, magenta #ff00ff is transparent) or ARGB8888 (32-bit colour with alpha). |
-| `bank` | integer 0 to 15 | no | A palette bank number, 0 to 15. |
-
-### duplicateTileSet
-
-**Duplicate a tile set.** Changes the graphics file: one undo step.
-
-Adds a copy of a tile set at the end of the list and selects it. Returns its number.
+Leaves out every frame that equals an earlier one (frame 0, the empty tile when used as tiles, is kept as it is); the frames after them move down, so frame numbers change (animations follow; a tile map made with the old numbers needs the new ones). Returns how many were left out and map, the new number of each old frame.
 
 | Field | Type | Required | Description |
 | --- | --- | --- | --- |
-| `tileSet` | integer 0 to 65535 | yes | The tile set's number, from 0. |
-| `name` | string | no | The copy's name; "<name> copy" if left out. |
-
-### deleteTileSet
-
-**Delete a tile set.** Changes the graphics file: one undo step.
-
-Deletes a tile set; the ones after it move down one number. Its tile animations are deleted too; the others keep animating their tile sets.
-
-| Field | Type | Required | Description |
-| --- | --- | --- | --- |
-| `tileSet` | integer 0 to 65535 | yes | The tile set's number, from 0. |
-
-### renameTileSet
-
-**Rename a tile set.** Changes the graphics file: one undo step.
-
-Gives a tile set a new name (at most 16 bytes of UTF-8).
-
-| Field | Type | Required | Description |
-| --- | --- | --- | --- |
-| `tileSet` | integer 0 to 65535 | yes | The tile set's number, from 0. |
-| `name` | string | yes | A name of at most 16 bytes of UTF-8. |
-
-### moveTileSet
-
-**Move a tile set in the list.** Changes the graphics file: one undo step.
-
-Moves a tile set to another place in the list; the ones between shift by one. Tile animations keep animating the same tile sets. Returns the new order of numbers.
-
-| Field | Type | Required | Description |
-| --- | --- | --- | --- |
-| `tileSet` | integer 0 to 65535 | yes | The tile set's number, from 0. |
-| `to` | integer 0 to 65535 | yes | The number it gets, from 0. |
-
-### setTileSet
-
-**Change a tile set's tile size, count, format or bank.** Changes the graphics file: one undo step.
-
-Changes any of a tile set's properties. tiles (1-65536, tile 0 included) adds transparent tiles at the end or removes tiles from the end. tileSize 16 joins the tiles after tile 0 four by four (1-4 become tile 1: top left, top right, bottom left, bottom right); tileSize 8 cuts each into four. Tile animations follow the tiles; their entries of tiles that are gone are dropped. format converts every tile (to INDEXED8 by the nearest colours of the bank, optionally dithered). bank gives an INDEXED8 tile set another bank: pixels keep their colour numbers, or with remap true are matched to its nearest colours.
-
-| Field | Type | Required | Description |
-| --- | --- | --- | --- |
-| `tileSet` | integer 0 to 65535 | yes | The tile set's number, from 0. |
-| `tileSize` | integer 8 to 16 | no | 8 or 16 pixels a side. |
-| `tiles` | integer 1 to 65536 | no | How many tiles, tile 0 included, 1 to 65536. |
-| `format` | `"INDEXED8"` / `"RGB565"` / `"ARGB8888"` | no | The pixel format: INDEXED8 (a colour number 0-255 a pixel, 0 transparent, drawn with a palette bank), RGB565 (16-bit colour, magenta #ff00ff is transparent) or ARGB8888 (32-bit colour with alpha). |
-| `bank` | integer 0 to 15 | no | A palette bank number, 0 to 15. |
-| `remap` | boolean | no (false) | With bank: match the pixels to the new bank's colours instead of keeping their numbers. |
-| `dither` | boolean | no (false) | Dither (Floyd-Steinberg) when colours are matched to a bank. |
-
-### dedupeTiles
-
-**Leave out repeated tiles.** Changes the graphics file: one undo step.
-
-Leaves out every tile that equals an earlier one; the tiles after them move down, so tile numbers change (tile animations follow). Returns how many were left out and map, the new number of each old tile.
-
-| Field | Type | Required | Description |
-| --- | --- | --- | --- |
-| `tileSet` | integer 0 to 65535 | yes | The tile set's number, from 0. |
+| `image` | integer 0 to 65535 | yes | The image's number, from 0. |
 
 ### getPixels
 
 **Read pixels.** Reads only.
 
-Returns the pixels of a sprite frame or a tile, or a rectangle of it, as rows top to bottom, each row left to right. Pixels are colour numbers (INDEXED8) or "#rrggbb" / "#rrggbbaa" / "transparent" (RGB565, ARGB8888). x and y count from the top left, in pixels.
+Returns the pixels of a frame of an image, or a rectangle of it, as rows top to bottom, each row left to right. Pixels are colour numbers (INDEXED8) or "#rrggbb" / "#rrggbbaa" / "transparent" (RGB565, ARGB8888). x and y count from the top left, in pixels.
 
 | Field | Type | Required | Description |
 | --- | --- | --- | --- |
-| `target` | object | yes | A picture: {"sprite": n, "frame": n} (frame 0 if left out) or {"tileSet": n, "tile": n} (tile 1 if left out). |
-| `target.sprite` | integer 0 to 65535 | no | The sprite's number, from 0. |
-| `target.frame` | integer 0 to 65534 | no | The frame's number in the sprite, from 0. |
-| `target.tileSet` | integer 0 to 65535 | no | The tile set's number, from 0. |
-| `target.tile` | integer 0 to 65535 | no | The tile's number in the tile set, from 0 (tile 0 is never drawn by the console). |
+| `target` | object | yes | A picture: {"image": n, "frame": n} (frame 0 if left out). |
+| `target.image` | integer 0 to 65535 | yes | The image's number, from 0. |
+| `target.frame` | integer 0 to 65534 | no | The frame's number in the image, from 0 (used as tiles, frame n is tile n). |
 | `x` | integer 0 to 255 | no (0) | Left edge of the rectangle, in pixels. |
 | `y` | integer 0 to 255 | no (0) | Top edge, in pixels. |
 | `width` | integer 1 to 256 | no | Width in pixels; to the right edge if left out. |
@@ -389,15 +309,13 @@ Returns the pixels of a sprite frame or a tile, or a rectangle of it, as rows to
 
 **Write pixels.** Changes the graphics file: one undo step.
 
-Writes rows of pixels into a sprite frame or a tile, from x, y (top left, in pixels) on: rows top to bottom, each row left to right; null leaves a pixel as it is. Pixels are colour numbers (INDEXED8) or "#rrggbb" / "#rrggbbaa" / "transparent" (RGB565, ARGB8888). An INDEXED8 picture also takes "#rrggbb", matched to the nearest colour of its bank. Rows must fit inside the picture.
+Writes rows of pixels into a frame of an image, from x, y (top left, in pixels) on: rows top to bottom, each row left to right; null leaves a pixel as it is. Pixels are colour numbers (INDEXED8) or "#rrggbb" / "#rrggbbaa" / "transparent" (RGB565, ARGB8888). An INDEXED8 picture also takes "#rrggbb", matched to the nearest colour of its bank. Rows must fit inside the picture.
 
 | Field | Type | Required | Description |
 | --- | --- | --- | --- |
-| `target` | object | yes | A picture: {"sprite": n, "frame": n} (frame 0 if left out) or {"tileSet": n, "tile": n} (tile 1 if left out). |
-| `target.sprite` | integer 0 to 65535 | no | The sprite's number, from 0. |
-| `target.frame` | integer 0 to 65534 | no | The frame's number in the sprite, from 0. |
-| `target.tileSet` | integer 0 to 65535 | no | The tile set's number, from 0. |
-| `target.tile` | integer 0 to 65535 | no | The tile's number in the tile set, from 0 (tile 0 is never drawn by the console). |
+| `target` | object | yes | A picture: {"image": n, "frame": n} (frame 0 if left out). |
+| `target.image` | integer 0 to 65535 | yes | The image's number, from 0. |
+| `target.frame` | integer 0 to 65534 | no | The frame's number in the image, from 0 (used as tiles, frame n is tile n). |
 | `x` | integer 0 to 255 | no (0) | Left edge, in pixels. |
 | `y` | integer 0 to 255 | no (0) | Top edge, in pixels. |
 | `rows` | array of array of integer or string or null | yes | The rows of pixels. |
@@ -406,15 +324,13 @@ Writes rows of pixels into a sprite frame or a tile, from x, y (top left, in pix
 
 **Draw shapes.** Changes the graphics file: one undo step.
 
-Draws on a sprite frame or a tile with the editor's drawing tools, in order: pixel (x, y), line (x, y to x2, y2), rect and fillRect (corners x, y and x2, y2, both included), ellipse and fillEllipse (inside the box x, y to x2, y2), floodFill (from x, y, the touching pixels of the same colour). Coordinates are pixels from the top left of the picture (the tile for a tile set); what falls outside is left out. Each op has its own colour. Returns how many pixels were set.
+Draws on a frame of an image with the editor's drawing tools, in order: pixel (x, y), line (x, y to x2, y2), rect and fillRect (corners x, y and x2, y2, both included), ellipse and fillEllipse (inside the box x, y to x2, y2), floodFill (from x, y, the touching pixels of the same colour). Coordinates are pixels from the top left of the frame; what falls outside is left out. Each op has its own colour. Returns how many pixels were set.
 
 | Field | Type | Required | Description |
 | --- | --- | --- | --- |
-| `target` | object | yes | A picture: {"sprite": n, "frame": n} (frame 0 if left out) or {"tileSet": n, "tile": n} (tile 1 if left out). |
-| `target.sprite` | integer 0 to 65535 | no | The sprite's number, from 0. |
-| `target.frame` | integer 0 to 65534 | no | The frame's number in the sprite, from 0. |
-| `target.tileSet` | integer 0 to 65535 | no | The tile set's number, from 0. |
-| `target.tile` | integer 0 to 65535 | no | The tile's number in the tile set, from 0 (tile 0 is never drawn by the console). |
+| `target` | object | yes | A picture: {"image": n, "frame": n} (frame 0 if left out). |
+| `target.image` | integer 0 to 65535 | yes | The image's number, from 0. |
+| `target.frame` | integer 0 to 65534 | no | The frame's number in the image, from 0 (used as tiles, frame n is tile n). |
 | `ops` | array of objects | yes | The shapes, drawn in order. |
 | `ops[].op` | `"pixel"` / `"line"` / `"rect"` / `"fillRect"` / `"ellipse"` / `"fillEllipse"` / `"floodFill"` | yes | The shape. |
 | `ops[].x` | integer -32768 to 32767 | yes | x in pixels. |
@@ -425,47 +341,41 @@ Draws on a sprite frame or a tile with the editor's drawing tools, in order: pix
 
 ### flip
 
-**Flip a frame or tile.** Changes the graphics file: one undo step.
+**Flip a frame.** Changes the graphics file: one undo step.
 
-Mirrors a sprite frame or a tile: horizontal swaps left and right, vertical swaps top and bottom.
+Mirrors a frame of an image: horizontal swaps left and right, vertical swaps top and bottom.
 
 | Field | Type | Required | Description |
 | --- | --- | --- | --- |
-| `target` | object | yes | A picture: {"sprite": n, "frame": n} (frame 0 if left out) or {"tileSet": n, "tile": n} (tile 1 if left out). |
-| `target.sprite` | integer 0 to 65535 | no | The sprite's number, from 0. |
-| `target.frame` | integer 0 to 65534 | no | The frame's number in the sprite, from 0. |
-| `target.tileSet` | integer 0 to 65535 | no | The tile set's number, from 0. |
-| `target.tile` | integer 0 to 65535 | no | The tile's number in the tile set, from 0 (tile 0 is never drawn by the console). |
+| `target` | object | yes | A picture: {"image": n, "frame": n} (frame 0 if left out). |
+| `target.image` | integer 0 to 65535 | yes | The image's number, from 0. |
+| `target.frame` | integer 0 to 65534 | no | The frame's number in the image, from 0 (used as tiles, frame n is tile n). |
 | `direction` | `"horizontal"` / `"vertical"` | yes | Which way. |
 
 ### rotate
 
-**Turn a frame or tile.** Changes the graphics file: one undo step.
+**Turn a frame.** Changes the graphics file: one undo step.
 
-Turns a square sprite frame or a tile clockwise by quarter turns (1 = 90 degrees, 2 = 180, 3 = 270).
+Turns a frame of a square image clockwise by quarter turns (1 = 90 degrees, 2 = 180, 3 = 270).
 
 | Field | Type | Required | Description |
 | --- | --- | --- | --- |
-| `target` | object | yes | A picture: {"sprite": n, "frame": n} (frame 0 if left out) or {"tileSet": n, "tile": n} (tile 1 if left out). |
-| `target.sprite` | integer 0 to 65535 | no | The sprite's number, from 0. |
-| `target.frame` | integer 0 to 65534 | no | The frame's number in the sprite, from 0. |
-| `target.tileSet` | integer 0 to 65535 | no | The tile set's number, from 0. |
-| `target.tile` | integer 0 to 65535 | no | The tile's number in the tile set, from 0 (tile 0 is never drawn by the console). |
+| `target` | object | yes | A picture: {"image": n, "frame": n} (frame 0 if left out). |
+| `target.image` | integer 0 to 65535 | yes | The image's number, from 0. |
+| `target.frame` | integer 0 to 65534 | no | The frame's number in the image, from 0 (used as tiles, frame n is tile n). |
 | `turns` | integer 1 to 3 | no (1) | Quarter turns clockwise, 1 to 3. |
 
 ### shift
 
-**Shift a frame or tile.** Changes the graphics file: one undo step.
+**Shift a frame.** Changes the graphics file: one undo step.
 
-Shifts a sprite frame or a tile by dx pixels right (negative: left) and dy pixels down (negative: up); what leaves one edge comes back at the other.
+Shifts a frame of an image by dx pixels right (negative: left) and dy pixels down (negative: up); what leaves one edge comes back at the other.
 
 | Field | Type | Required | Description |
 | --- | --- | --- | --- |
-| `target` | object | yes | A picture: {"sprite": n, "frame": n} (frame 0 if left out) or {"tileSet": n, "tile": n} (tile 1 if left out). |
-| `target.sprite` | integer 0 to 65535 | no | The sprite's number, from 0. |
-| `target.frame` | integer 0 to 65534 | no | The frame's number in the sprite, from 0. |
-| `target.tileSet` | integer 0 to 65535 | no | The tile set's number, from 0. |
-| `target.tile` | integer 0 to 65535 | no | The tile's number in the tile set, from 0 (tile 0 is never drawn by the console). |
+| `target` | object | yes | A picture: {"image": n, "frame": n} (frame 0 if left out). |
+| `target.image` | integer 0 to 65535 | yes | The image's number, from 0. |
+| `target.frame` | integer 0 to 65534 | no | The frame's number in the image, from 0 (used as tiles, frame n is tile n). |
 | `dx` | integer -256 to 256 | no (0) | Pixels to the right; negative to the left. |
 | `dy` | integer -256 to 256 | no (0) | Pixels down; negative up. |
 
@@ -473,17 +383,15 @@ Shifts a sprite frame or a tile by dx pixels right (negative: left) and dy pixel
 
 **Add an animation.** Changes the graphics file: one undo step.
 
-Adds an animation and selects it: of a sprite (sprite), with entries each a frame shown for a number of ticks (1/60 s), played in order, every frame for 8 ticks if entries are left out; or a tile animation (tileSet and tile), where the tile a tile map places shows the entries' tiles in turn, as water or a torch does, by default that tile and the next ones, up to 4, for 8 ticks each. loop plays it again from the start; pingPong plays it back and forth; with neither it stops on its last entry. Returns its number.
+Adds an animation of an image and selects it: entries each show a frame for a number of ticks (1/60 s), played in order. A game plays it on a sprite, and with tile (1 on) also as a tile animation: wherever a tile map places that tile, it shows the entries' frames in turn, as water or a torch does. Without entries it plays every frame for 8 ticks, or with tile that frame and the next ones, up to 4. loop plays it again from the start; pingPong plays it back and forth; with neither it stops on its last entry. Returns its number.
 
 | Field | Type | Required | Description |
 | --- | --- | --- | --- |
 | `name` | string | no | Its name; "anim" (numbered if taken) if left out. |
-| `sprite` | integer 0 to 65535 | no | The sprite's number, from 0. |
-| `tileSet` | integer 0 to 65535 | no | A tile animation: the tile set's number, from 0 (instead of sprite). |
-| `tile` | integer 1 to 65535 | no | A tile animation: the tile that animates, the one a tile map places, 1 to 65535. |
-| `entries` | array of objects | no | The entries in the order they play, 1 to 1024: each shows a frame of the sprite (frame), or for a tile animation a tile of the tile set (tile, 1 on), for a number of ticks (1/60 s). |
-| `entries[].frame` | integer 0 to 65534 | no | A sprite's animation: the frame shown, from 0. |
-| `entries[].tile` | integer 1 to 65535 | no | A tile animation: the tile shown, 1 to 65535. |
+| `image` | integer 0 to 65535 | yes | The image's number, from 0. |
+| `tile` | integer 0 to 65534 | no (0) | The tile it animates when the image is used as tiles: wherever a tile map places this tile (1 on), the game shows the entries' frames in turn, as water or a torch does. 0 for none. |
+| `entries` | array of objects | no | The entries in the order they play, 1 to 1024: each shows a frame of the image for a number of ticks (1/60 s). |
+| `entries[].frame` | integer 0 to 65534 | yes | The frame shown, from 0. |
 | `entries[].ticks` | integer 1 to 65535 | no (8) | How long it shows, in ticks of 1/60 s, 1 to 65535. |
 | `loop` | boolean | no (true) | Play again from the start. |
 | `pingPong` | boolean | no (false) | Play back and forth. |
@@ -492,17 +400,15 @@ Adds an animation and selects it: of a sprite (sprite), with entries each a fram
 
 **Change an animation.** Changes the graphics file: one undo step.
 
-Changes an animation's sprite, entries (frame and ticks of 1/60 s each), loop or pingPong; a tile animation's tileSet, tile (the one that animates) and entries (tile and ticks each). Given another sprite without entries, entries beyond its last frame show its last frame; given another tile set, the tiles must exist in it. An animation of a sprite stays one, and a tile animation stays one.
+Changes an animation's image, tile (the one it animates when the image is used as tiles; 0 for none), entries (frame and ticks of 1/60 s each), loop or pingPong. Given another image without entries, entries beyond its last frame show its last frame.
 
 | Field | Type | Required | Description |
 | --- | --- | --- | --- |
 | `animation` | integer 0 to 65535 | yes | The animation's number, from 0. |
-| `sprite` | integer 0 to 65535 | no | The sprite's number, from 0. |
-| `tileSet` | integer 0 to 65535 | no | A tile animation: the tile set it animates. |
-| `tile` | integer 1 to 65535 | no | A tile animation: the tile that animates, 1 to 65535. |
-| `entries` | array of objects | no | The entries in the order they play, 1 to 1024: each shows a frame of the sprite (frame), or for a tile animation a tile of the tile set (tile, 1 on), for a number of ticks (1/60 s). |
-| `entries[].frame` | integer 0 to 65534 | no | A sprite's animation: the frame shown, from 0. |
-| `entries[].tile` | integer 1 to 65535 | no | A tile animation: the tile shown, 1 to 65535. |
+| `image` | integer 0 to 65535 | no | The image's number, from 0. |
+| `tile` | integer 0 to 65534 | no | The tile it animates when the image is used as tiles: wherever a tile map places this tile (1 on), the game shows the entries' frames in turn, as water or a torch does. 0 for none. |
+| `entries` | array of objects | no | The entries in the order they play, 1 to 1024: each shows a frame of the image for a number of ticks (1/60 s). |
+| `entries[].frame` | integer 0 to 65534 | yes | The frame shown, from 0. |
 | `entries[].ticks` | integer 1 to 65535 | no (8) | How long it shows, in ticks of 1/60 s, 1 to 65535. |
 | `loop` | boolean | no | Play again from the start. |
 | `pingPong` | boolean | no | Play back and forth. |
@@ -543,7 +449,7 @@ Gives a animation a new name (at most 16 bytes of UTF-8).
 
 **Move a animation in the list.** Changes the graphics file: one undo step.
 
-Moves a animation to another place in the list; the ones between shift by one. Returns the new order of numbers.
+Moves a animation to another place in the list; the ones between shift by one.
 
 | Field | Type | Required | Description |
 | --- | --- | --- | --- |
@@ -554,7 +460,7 @@ Moves a animation to another place in the list; the ones between shift by one. R
 
 **Which frame an animation shows at a time.** Reads only.
 
-Returns the entry and frame (for a tile animation: tile) an animation shows a number of ticks (1/60 s) after it starts, as the console plays it, and whether it has stopped (without loop).
+Returns the entry and frame an animation shows a number of ticks (1/60 s) after it starts, as the console plays it, and whether it has stopped (without loop).
 
 | Field | Type | Required | Description |
 | --- | --- | --- | --- |
@@ -583,40 +489,39 @@ Opens a .rgfx file given as base64 or a data URL. In the page with a project ope
 
 **Import a PNG picture.** Changes the graphics file: one undo step.
 
-Cuts a PNG picture into frames or tiles, left to right then top to bottom, as Import PNG does. into: "newSprite" (frames of frameWidth x frameHeight pixels, or the picture split across x down; a strip of square frames if left out), "newTileSet" (tiles of tileSize), "sprite" (frames at the sprite's own size, added or with replace instead of its frames) or "tileSet" (tiles added, or with replace instead of tiles 1 on). INDEXED8 colours are matched to a bank (colours "bank") or a new bank of the picture's own colours is made (colours "new", new assets only); a palette PNG whose palette is the bank's keeps its colour numbers. skipEmpty leaves out wholly transparent tiles, dedupe repeated ones. Returns what was made.
+Cuts a PNG picture into frames, left to right then top to bottom, as Import PNG does. into: "newImage" (frames of frameWidth x frameHeight pixels, or the picture split across x down; a strip of square frames if left out) or "image" (frames at the image's own size, added, or with replace instead of its frames). For tiles, cut 8 x 8 or 16 x 16 frames with emptyFirst, so tile 0 stays the empty tile. INDEXED8 colours are matched to a bank (colours "bank") or a new bank of the picture's own colours is made (colours "new", new images only); a palette PNG whose palette is the bank's keeps its colour numbers. skipEmpty leaves out wholly transparent frames, dedupe repeated ones. Returns what was made.
 
 | Field | Type | Required | Description |
 | --- | --- | --- | --- |
 | `png` | string | no | The PNG file, base64 or a data URL; or give path. |
 | `path` | string | no | The .png file to read, instead of png. A path inside the MCP server's root folder (MCP server only). |
-| `name` | string | no ("picture") | The picture's name, used for a new asset's name. |
-| `into` | `"newSprite"` / `"newTileSet"` / `"sprite"` / `"tileSet"` | no ("newSprite") | Where the pieces go. |
-| `index` | integer 0 to 65535 | no | The sprite or tile set for into "sprite" or "tileSet"; the selected one if left out. |
-| `replace` | boolean | no (false) | Replace the frames (or tiles 1 on) instead of adding. |
-| `frameWidth` | integer 1 to 256 | no | New sprite: frame width in pixels, 1 to 256. |
-| `frameHeight` | integer 1 to 256 | no | New sprite: frame height in pixels, 1 to 256. |
-| `across` | integer 1 to 65535 | no | New sprite: frames across the picture (sets frameWidth). |
-| `down` | integer 1 to 65535 | no | New sprite: frames down the picture (sets frameHeight). |
-| `tileSize` | integer 8 to 16 | no (8) | New tile set: 8 or 16 pixels a side. |
-| `format` | `"INDEXED8"` / `"RGB565"` / `"ARGB8888"` | no | New asset: The pixel format: INDEXED8 (a colour number 0-255 a pixel, 0 transparent, drawn with a palette bank), RGB565 (16-bit colour, magenta #ff00ff is transparent) or ARGB8888 (32-bit colour with alpha). INDEXED8 if left out. |
+| `name` | string | no ("picture") | The picture's name, used for a new image's name. |
+| `into` | `"newImage"` / `"image"` | no ("newImage") | Where the frames go: a new image, or an existing one (cut at its own frame size). |
+| `index` | integer 0 to 65535 | no | The image for into "image"; the selected one if left out. |
+| `replace` | boolean | no (false) | Replace the image's frames instead of adding to them. |
+| `frameWidth` | integer 1 to 256 | no | New image: frame width in pixels, 1 to 256. |
+| `frameHeight` | integer 1 to 256 | no | New image: frame height in pixels, 1 to 256. |
+| `across` | integer 1 to 65535 | no | New image: frames across the picture (sets frameWidth). |
+| `down` | integer 1 to 65535 | no | New image: frames down the picture (sets frameHeight). |
+| `format` | `"INDEXED8"` / `"RGB565"` / `"ARGB8888"` | no | New image: The pixel format: INDEXED8 (a colour number 0-255 a pixel, 0 transparent, drawn with a palette bank), RGB565 (16-bit colour, magenta #ff00ff is transparent) or ARGB8888 (32-bit colour with alpha). INDEXED8 if left out. |
 | `colours` | `"bank"` / `"new"` | no | INDEXED8: "bank" matches the colours to a bank, "new" makes a bank of the picture's colours. |
-| `bank` | integer 0 to 15 | no | With colours "bank" for a new asset: the bank; the selected one if left out. |
+| `bank` | integer 0 to 15 | no | With colours "bank" for a new image: the bank; the selected one if left out. |
 | `dither` | boolean | no (false) | Dither (Floyd-Steinberg) when colours are matched to a bank. |
-| `skipEmpty` | boolean | no (false) | Tile sets: leave out wholly transparent tiles. |
-| `dedupe` | boolean | no (false) | Tile sets: leave out repeated tiles afterwards. |
+| `skipEmpty` | boolean | no (false) | Leave out wholly transparent frames. |
+| `dedupe` | boolean | no (false) | Leave out repeated frames afterwards (frame 0 is kept as it is). |
+| `emptyFirst` | boolean | no (false) | Start with an empty frame 0 and put the pieces after it, for tiles: tile 0 is the empty tile a tile map never draws. For a new image or with replace. |
 
 ### exportPng
 
 **Export a PNG picture.** Reads only.
 
-Returns a PNG, as Export does: a sprite's frames side by side, or one frame; a tile set as a sheet of 16 tiles a row (tile 0 included), or one tile. An INDEXED8 asset gives a palette PNG of its bank (importing it again keeps the colour numbers); the others RGBA. Returns a data URL with the size in pixels.
+Returns a PNG, as Export does: an image's frames as a sheet, columns a row (16 by default, so 8 x 8 or 16 x 16 tiles make the usual tile sheet; frame 0 included), or one frame. An INDEXED8 image gives a palette PNG of its bank (importing it again keeps the colour numbers); the others RGBA. Returns a data URL with the size in pixels.
 
 | Field | Type | Required | Description |
 | --- | --- | --- | --- |
-| `sprite` | integer 0 to 65535 | no | The sprite's number, from 0. |
-| `frame` | integer 0 to 65534 | no | One frame; all of them if left out. |
-| `tileSet` | integer 0 to 65535 | no | The tile set's number, from 0. |
-| `tile` | integer 0 to 65535 | no | One tile; the whole sheet if left out. |
+| `image` | integer 0 to 65535 | yes | The image's number, from 0. |
+| `frame` | integer 0 to 65534 | no | One frame; all of them as a sheet if left out. |
+| `columns` | integer 1 to 65535 | no (16) | Frames a row in the sheet, 1 to 65535. |
 | `scale` | integer 1 to 16 | no (1) | Each pixel drawn as scale x scale pixels, 1 to 16. |
 | `path` | string | no | A .png file to write it to; it is then not returned. A path inside the MCP server's root folder (MCP server only). |
 
@@ -624,26 +529,25 @@ Returns a PNG, as Export does: a sprite's frames side by side, or one frame; a t
 
 **Export raw bytes.** Reads only.
 
-Returns the bytes a game copies to video memory, base64-encoded: a tile set's tiles as a TILE chunk holds them (for TileLayer.tiles_offset), a sprite's frames as a SPRT chunk holds them (frame n at n x width x height x bytes per pixel), or palettes: every bank, 256 colours of 4 bytes (ARGB, little endian) each.
+Returns the bytes a game copies to video memory, base64-encoded: an image's frames as a PIXL chunk holds them (frame n at n x width x height x bytes per pixel; for Sprite.image_offset, or as tiles for TileLayer.tiles_offset), or palettes: every bank, 256 colours of 4 bytes (ARGB, little endian) each.
 
 | Field | Type | Required | Description |
 | --- | --- | --- | --- |
-| `kind` | `"tileSet"` / `"sprite"` / `"palettes"` | yes | What to export. |
-| `index` | integer 0 to 65535 | no | The tile set or sprite. |
+| `kind` | `"image"` / `"palettes"` | yes | What to export. |
+| `index` | integer 0 to 65535 | no | The image. |
 | `path` | string | no | A .bin file to write them to; they are then not returned. A path inside the MCP server's root folder (MCP server only). |
 
 ### renderPng
 
 **Draw a picture to look at.** Reads only.
 
-Returns an RGBA PNG to look at, as the console draws it: a sprite frame (or all its frames side by side), a tile (or the whole tile set as a sheet of 16 tiles a row), or the frame (or tile) an animation shows tick ticks (1/60 s) after it starts. Scaled up scale times; transparent pixels stay transparent, or show background ("#rrggbb"). Returns a data URL with the size in pixels. In the page, showPreview shows the same pictures in a window, to see them in a screenshot.
+Returns an RGBA PNG to look at, as the console draws it: a frame of an image (or all its frames as a sheet, columns a row), or the frame an animation shows tick ticks (1/60 s) after it starts. Scaled up scale times; transparent pixels stay transparent, or show background ("#rrggbb"). Returns a data URL with the size in pixels. In the page, showPreview shows the same pictures in a window, to see them in a screenshot.
 
 | Field | Type | Required | Description |
 | --- | --- | --- | --- |
-| `sprite` | integer 0 to 65535 | no | The sprite's number, from 0. |
-| `frame` | integer 0 to 65534 | no | The frame's number in the sprite, from 0. |
-| `tileSet` | integer 0 to 65535 | no | The tile set's number, from 0. |
-| `tile` | integer 0 to 65535 | no | The tile's number in the tile set, from 0 (tile 0 is never drawn by the console). |
+| `image` | integer 0 to 65535 | no | The image's number, from 0. |
+| `frame` | integer 0 to 65534 | no | The frame's number in the image, from 0 (used as tiles, frame n is tile n). |
+| `columns` | integer 1 to 65535 | no (16) | Frames a row when all frames are shown, 1 to 65535. |
 | `animation` | integer 0 to 65535 | no | The animation's number, from 0. |
 | `tick` | integer 0 to 2147483647 | no (0) | Animation: ticks of 1/60 s since it started. |
 | `scale` | integer 1 to 32 | no (4) | Each pixel drawn as scale x scale pixels, 1 to 32. |
@@ -658,21 +562,21 @@ Opens a file inside the MCP server's root folder: a .rgfx file replaces the grap
 | Field | Type | Required | Description |
 | --- | --- | --- | --- |
 | `path` | string | yes | The .rgfx or .png file. A path inside the MCP server's root folder (MCP server only). |
-| `name` | string | no ("picture") | The picture's name, used for a new asset's name. |
-| `into` | `"newSprite"` / `"newTileSet"` / `"sprite"` / `"tileSet"` | no ("newSprite") | Where the pieces go. |
-| `index` | integer 0 to 65535 | no | The sprite or tile set for into "sprite" or "tileSet"; the selected one if left out. |
-| `replace` | boolean | no (false) | Replace the frames (or tiles 1 on) instead of adding. |
-| `frameWidth` | integer 1 to 256 | no | New sprite: frame width in pixels, 1 to 256. |
-| `frameHeight` | integer 1 to 256 | no | New sprite: frame height in pixels, 1 to 256. |
-| `across` | integer 1 to 65535 | no | New sprite: frames across the picture (sets frameWidth). |
-| `down` | integer 1 to 65535 | no | New sprite: frames down the picture (sets frameHeight). |
-| `tileSize` | integer 8 to 16 | no (8) | New tile set: 8 or 16 pixels a side. |
-| `format` | `"INDEXED8"` / `"RGB565"` / `"ARGB8888"` | no | New asset: The pixel format: INDEXED8 (a colour number 0-255 a pixel, 0 transparent, drawn with a palette bank), RGB565 (16-bit colour, magenta #ff00ff is transparent) or ARGB8888 (32-bit colour with alpha). INDEXED8 if left out. |
+| `name` | string | no ("picture") | The picture's name, used for a new image's name. |
+| `into` | `"newImage"` / `"image"` | no ("newImage") | Where the frames go: a new image, or an existing one (cut at its own frame size). |
+| `index` | integer 0 to 65535 | no | The image for into "image"; the selected one if left out. |
+| `replace` | boolean | no (false) | Replace the image's frames instead of adding to them. |
+| `frameWidth` | integer 1 to 256 | no | New image: frame width in pixels, 1 to 256. |
+| `frameHeight` | integer 1 to 256 | no | New image: frame height in pixels, 1 to 256. |
+| `across` | integer 1 to 65535 | no | New image: frames across the picture (sets frameWidth). |
+| `down` | integer 1 to 65535 | no | New image: frames down the picture (sets frameHeight). |
+| `format` | `"INDEXED8"` / `"RGB565"` / `"ARGB8888"` | no | New image: The pixel format: INDEXED8 (a colour number 0-255 a pixel, 0 transparent, drawn with a palette bank), RGB565 (16-bit colour, magenta #ff00ff is transparent) or ARGB8888 (32-bit colour with alpha). INDEXED8 if left out. |
 | `colours` | `"bank"` / `"new"` | no | INDEXED8: "bank" matches the colours to a bank, "new" makes a bank of the picture's colours. |
-| `bank` | integer 0 to 15 | no | With colours "bank" for a new asset: the bank; the selected one if left out. |
+| `bank` | integer 0 to 15 | no | With colours "bank" for a new image: the bank; the selected one if left out. |
 | `dither` | boolean | no (false) | Dither (Floyd-Steinberg) when colours are matched to a bank. |
-| `skipEmpty` | boolean | no (false) | Tile sets: leave out wholly transparent tiles. |
-| `dedupe` | boolean | no (false) | Tile sets: leave out repeated tiles afterwards. |
+| `skipEmpty` | boolean | no (false) | Leave out wholly transparent frames. |
+| `dedupe` | boolean | no (false) | Leave out repeated frames afterwards (frame 0 is kept as it is). |
+| `emptyFirst` | boolean | no (false) | Start with an empty frame 0 and put the pieces after it, for tiles: tile 0 is the empty tile a tile map never draws. For a new image or with replace. |
 
 ### saveFile
 
@@ -726,11 +630,12 @@ Sets the editor's primary (left button) and secondary (right button) colours for
 
 **Zoom and grids.** Page only (the editor itself, not the graphics file).
 
-Sets the editor's zoom (screen pixels a picture pixel, 1 to 64; 0 fits the picture to the window), the pixel grid, the tile grid and onion skin (the previous frame shown faintly). Returns the zoom in use and the settings.
+Sets the editor's zoom (screen pixels a picture pixel, 1 to 64; 0 fits the picture to the window), sheet (the image's frames all at once, 16 a row, as a tile sheet, instead of one frame), the pixel grid, the tile grid and onion skin (the previous frame shown faintly). Returns the zoom in use and the settings.
 
 | Field | Type | Required | Description |
 | --- | --- | --- | --- |
 | `zoom` | integer 0 to 64 | no | Screen pixels a picture pixel, 1 to 64; 0 to fit. |
+| `sheet` | boolean | no | All frames as a sheet. |
 | `grid` | boolean | no | The pixel grid. |
 | `tileGrid` | boolean | no | The tile grid. |
 | `onion` | boolean | no | Onion skin. |
@@ -739,14 +644,13 @@ Sets the editor's zoom (screen pixels a picture pixel, 1 to 64; 0 fits the pictu
 
 **Show a picture in a window.** Page only (the editor itself, not the graphics file).
 
-Shows a picture in a preview window over the editor, for an agent that sees the page only in screenshots (renderPng returns the picture as data, which such an agent cannot look at): a sprite frame, or all its frames side by side; a tile, or the whole tile set as a sheet; or an animation, playing at the console's speed. The window follows changes to the graphics file, can be dragged by its title and is closed with its x or close: true. Returns what it shows and its size in screen pixels.
+Shows a picture in a preview window over the editor, for an agent that sees the page only in screenshots (renderPng returns the picture as data, which such an agent cannot look at): a frame of an image, or all its frames as a sheet; or an animation, playing at the console's speed. The window follows changes to the graphics file, can be dragged by its title and is closed with its x or close: true. Returns what it shows and its size in screen pixels.
 
 | Field | Type | Required | Description |
 | --- | --- | --- | --- |
-| `sprite` | integer 0 to 65535 | no | The sprite's number, from 0. |
-| `frame` | integer 0 to 65534 | no | The frame's number in the sprite, from 0. |
-| `tileSet` | integer 0 to 65535 | no | The tile set's number, from 0. |
-| `tile` | integer 0 to 65535 | no | The tile's number in the tile set, from 0 (tile 0 is never drawn by the console). |
+| `image` | integer 0 to 65535 | no | The image's number, from 0. |
+| `frame` | integer 0 to 65534 | no | The frame's number in the image, from 0 (used as tiles, frame n is tile n). |
+| `columns` | integer 1 to 65535 | no | Frames a row when all frames are shown, 1 to 65535. |
 | `animation` | integer 0 to 65535 | no | The animation's number, from 0. |
 | `scale` | integer 0 to 32 | no (0) | Each pixel drawn as scale x scale screen pixels, 1 to 32; 0 or left out fits the picture to about 480 x 360. |
 | `close` | boolean | no | Close the window instead. |

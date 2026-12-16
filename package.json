@@ -2,7 +2,7 @@
   "name": "minoarc-sprites",
   "version": "0.1.0",
   "private": true,
-  "description": "Minoarc sprites: draw, open and save Minoarc graphics (palettes, tile sets, sprites, animations) in the browser, with PNG converters",
+  "description": "Minoarc sprites: draw, open and save Minoarc graphics (palettes, images used as sprites or tiles, animations) in the browser, with PNG converters",
   "license": "GPL-3.0-only",
   "type": "module",
   "engines": { "node": ">=24.22.1" },

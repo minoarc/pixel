@@ -26,12 +26,12 @@ const VERSION = JSON.parse(fs.readFileSync(path.join(HERE, '..', 'package.json')
 const PROTOCOLS = ['2025-11-25', '2025-06-18', '2025-03-26'];
 const log = (...a) => process.stderr.write(`minoarc-sprites-mcp: ${a.join(' ')}\n`);
 
-const INSTRUCTIONS = `Minoarc sprites: palettes, tile sets, sprites and animations for the Minoarc console, in .rgfx graphics files.
+const INSTRUCTIONS = `Minoarc graphics: palettes, images and animations for the Minoarc console, in .rgfx graphics files.
 The server holds one graphics file in memory. Start with openFile (a .rgfx file, or a .png to import) or newGraphics, look with getGraphics,
 change it with the other tools, and write it with saveFile. Every change can be undone with undo.
 Numbers count from 0; sizes and coordinates are pixels from the top left; animation times are ticks of 1/60 s.
 INDEXED8 pixels are colour numbers 0-255 of a palette bank (0 transparent); RGB565 and ARGB8888 pixels are "#rrggbb", "#rrggbbaa" or "transparent".
-Tile 0 of a tile set is never drawn and cannot be changed. renderPng shows a sprite, tile or animation frame as a picture.
+An image is a game's sprite or, when it is 8 x 8 or 16 x 16, its tiles (frame n is tile n; tile 0 is the empty tile). renderPng shows an image frame, a sheet of frames or an animation frame as a picture.
 Paths are relative to the server's root folder and must stay inside it; only .rgfx, .png and .bin files are read or written.`;
 
 // ---------------------------------------------------------------- the arguments

@@ -1,7 +1,8 @@
 # Minoarc sprites
 
 A sprite and tile editor for Minoarc graphics (`.rgfx`) that runs in the
-browser: draw palettes, tile sets, sprites and their animations, open and
+browser: draw palettes, images (a game's sprites or tiles) and their
+animations, open and
 save graphics files, and import and export PNG pictures. Files are read in
 the browser and never uploaded.
 
@@ -29,8 +30,8 @@ A Node package with no dependencies (Node 24.22.1 or later):
 npm test                                          # the tests
 npm run build                                     # dist/index.html, which opens straight from disk
 npm run serve                                     # http://127.0.0.1:8000/
-npm run png2rgfx -- tiles.png --tile 8            # a PNG to a tile set (tiles.rgfx)
-npm run png2rgfx -- hero.png --sprite 16x24 --origin 8,23 -o hero.rgfx   # a sprite sheet to a sprite
+npm run png2rgfx -- tiles.png --tile 8            # a PNG to an image of 8 x 8 tiles (tiles.rgfx)
+npm run png2rgfx -- hero.png --sprite 16x24 --origin 8,23 -o hero.rgfx   # a sprite sheet to an image of frames
 npm run rgfx2png -- hero.rgfx --raw               # its pictures as PNG, and the raw bytes
 ```
 
@@ -41,17 +42,30 @@ top-level declarations, and top-level names unique across `src/`.
 ## The file format
 
 `.rgfx` is the Minoarc graphics format, specified in the minoarc/minoarc
-repository's `docs/graphics-format.md`, with its chunks (`PALT`, `TILE`,
-`SPRT`, `ANIM`) in `docs/file-chunks.md` and the container in
-`docs/container-format.md`. Tile animations are `TANM` chunks, laid out as
-`ANIM` is: a 16-byte name, the tile set (uint16), flags (uint8: 1 loop,
-2 ping-pong), a zero byte, the entry count (uint16), the animated tile
-(uint16, 1 on), then entries of a tile (uint16, 1 on) and ticks (uint16).
-They come with the `ANIM` chunks, after the tile sets and sprites; a reader
-that does not know `TANM` skips it as a newer registry chunk. Everything is stored exactly as the video
-driver reads it: a game copies a `TILE` chunk's pixels to video memory for
-a layer's `tiles_offset`, a `SPRT` chunk's for `Sprite.image_offset`, and
-the `PALT` colours to the frame's palette banks.
+repository's `docs/graphics-format.md`, with its chunks in
+`docs/file-chunks.md` and the container in `docs/container-format.md`.
+
+The editor writes `DVER` 2, where sprites and tiles are one kind of asset:
+an **image** (`PIXL` chunk) of one or more frames of the same size, format
+and bank, with an origin. Whether an image is a sprite or a tile set is the
+game's choice when it loads it: an 8 × 8 or 16 × 16 image can be used as
+tiles, frame n being tile n (tile 0 is the empty tile a tile map shows as
+nothing). A `PIXL` chunk is laid out as version 1's `SPRT` was: a 16-byte
+name, width and height (uint16), format and bank (uint8), the frame count
+(uint16), the origin (int16 x, y), then the frames' pixels. An `ANIM`
+chunk is a 16-byte name, the image (uint16), flags (uint8: 1 loop,
+2 ping-pong), a zero byte, the entry count (uint16), the tile it animates
+(uint16, 0 for none), then entries of a frame and ticks (uint16 each). An
+animation with a tile is a tile animation, as water or a torch: wherever a
+tile map places that tile, the game shows each entry's frame in turn by
+copying its pixels over the tile's in video memory.
+
+Version 1 files (separate `TILE` and `SPRT` chunks) still open: a tile set
+becomes an image of its tiles, a sprite an image of its frames, and the
+file is saved as version 2. Everything is stored exactly as the video
+driver reads it: a game copies an image's pixels to video memory for a
+layer's `tiles_offset` or a `Sprite.image_offset`, and the `PALT` colours
+to the frame's palette banks.
 
 - **Pixel formats** are the console's: INDEXED8 (one byte, index 0
   transparent, colours from 16 palette banks of 256 ARGB8888), RGB565
@@ -62,11 +76,11 @@ the `PALT` colours to the frame's palette banks.
   state as JSON, the selected asset, tool, zoom, grids and colours, so a
   graphics file opens as it was left.
 - Reading checks every rule of the format: the header, every chunk's
-  length, padding and CRC, the required `NAME` and `DVER` (1; another
+  length, padding and CRC, the required `NAME` and `DVER` (1 or 2; another
   value is refused as an unsupported version, not as damage), the order of
   metadata, palettes and the rest, chunks that may not repeat, every
-  field's range, exact lengths, and that every animation names a sprite
-  and frames the file has.
+  field's range, exact lengths, and that every animation names an image,
+  frames and a tile the file has.
 
 ## The editor
 
@@ -137,19 +151,19 @@ another.
 
 ```js
 const m = document.minoarc.sprites;           // { version, app: 'sprites', tools, call, webmcp, ...one method a tool }
-const { index } = await m.addSprite({ name: 'hero', width: 32, height: 32 });
-await m.draw({ target: { sprite: index, frame: 0 }, ops: [
+const { index } = await m.addImage({ name: 'hero', width: 32, height: 32 });
+await m.draw({ target: { image: index, frame: 0 }, ops: [
   { op: 'fillEllipse', x: 8, y: 2, x2: 23, y2: 17, colour: '#ffcc99' },
   { op: 'fillRect', x: 10, y: 18, x2: 21, y2: 29, colour: 30 } ] });
-await m.addFrame({ sprite: index, copyOf: 0 });
-await m.addAnimation({ sprite: index, entries: [{ frame: 0, ticks: 10 }, { frame: 1, ticks: 10 }] });
+await m.addFrame({ image: index, copyOf: 0 });
+await m.addAnimation({ image: index, entries: [{ frame: 0, ticks: 10 }, { frame: 1, ticks: 10 }] });
 const { dataUrl } = await m.renderPng({ animation: 0, tick: 12, scale: 8 });
 const { base64 } = await m.saveRgfx();       // the .rgfx file
 ```
 
 An agent that sees the page only in screenshots cannot look at the data URL
-`renderPng` returns; `showPreview` shows the same pictures (a sprite, a
-sheet, or an animation playing) in a window over the editor that follows
+`renderPng` returns; `showPreview` shows the same pictures (a frame, a
+sheet of frames, or an animation playing) in a window over the editor that follows
 the graphics file, can be dragged by its title and is closed with its ×.
 
 `m.tools` lists each tool's name, title, description, JSON Schema of its
@@ -171,28 +185,22 @@ same tools on a graphics file in memory.
 - `addBank`: Add a palette bank
 - `deleteBank`: Delete a palette bank
 - `setFirstBank`: Number the banks from another first bank
-- `addSprite`: Add a sprite
-- `duplicateSprite`: Duplicate a sprite
-- `deleteSprite`: Delete a sprite
-- `renameSprite`: Rename a sprite
-- `moveSprite`: Move a sprite in the list
-- `setSprite`: Change a sprite's size, origin, format or bank
-- `addFrame`: Add a frame to a sprite
-- `deleteFrame`: Delete a frame of a sprite
-- `moveFrame`: Move a frame of a sprite
-- `addTileSet`: Add a tile set
-- `duplicateTileSet`: Duplicate a tile set
-- `deleteTileSet`: Delete a tile set
-- `renameTileSet`: Rename a tile set
-- `moveTileSet`: Move a tile set in the list
-- `setTileSet`: Change a tile set's tile size, count, format or bank
-- `dedupeTiles`: Leave out repeated tiles
+- `addImage`: Add an image
+- `duplicateImage`: Duplicate a image
+- `deleteImage`: Delete a image
+- `renameImage`: Rename a image
+- `moveImage`: Move a image in the list
+- `setImage`: Change an image's size, frames, origin, format or bank
+- `addFrame`: Add a frame to an image
+- `deleteFrame`: Delete a frame of an image
+- `moveFrame`: Move a frame of an image
+- `dedupeFrames`: Leave out repeated frames
 - `getPixels`: Read pixels
 - `setPixels`: Write pixels
 - `draw`: Draw shapes
-- `flip`: Flip a frame or tile
-- `rotate`: Turn a frame or tile
-- `shift`: Shift a frame or tile
+- `flip`: Flip a frame
+- `rotate`: Turn a frame
+- `shift`: Shift a frame
 - `addAnimation`: Add an animation
 - `setAnimation`: Change an animation
 - `duplicateAnimation`: Duplicate a animation
@@ -276,16 +284,16 @@ above 64 MB are not read. The server runs no shell and uses no network.
 
 ## Converters
 
-`converters/png2rgfx.js` turns a PNG into a tile set (`--tile 8` or `16`;
-tile 0 left empty, then the picture's tiles left to right and top to
-bottom; `--dedupe`, `--skip-empty`) or a sprite of frames cut from a sheet
-(`--sprite WxH`, `--frames N`, `--origin X,Y`), in any format (`--format
+`converters/png2rgfx.js` turns a PNG into an image: of tiles (`--tile 8`
+or `16`; frame 0 left empty, then the picture's tiles left to right and
+top to bottom) or of frames cut from a sheet (`--sprite WxH`, `--frames N`,
+`--origin X,Y`), with `--dedupe` and `--skip-empty` for both, in any format (`--format
 indexed|rgb565|argb`). INDEXED8 gets a bank of the picture's colours
 (`--bank N`, median cut above 255 colours); with `--into FILE.rgfx` the
 asset is added to that file and matched to its bank (`--dither` for
 Floyd-Steinberg).
 
-`converters/rgfx2png.js` writes a file's tile sets and sprites as PNG
+`converters/rgfx2png.js` writes a file's images as PNG
 sheets (`--cols N`), with `--raw` also their bytes and the palettes, and
 `--list` prints what the file holds.
 
@@ -296,12 +304,13 @@ pixel format is written, read back the same and written again byte for byte
 the same, its chunks in order and laid out field by field as the format
 says; damaged files are refused for their reason (header, CRC, cut off,
 lengths, ranges, order, repeats, missing chunks, animations of missing
-sprites or frames) and a `DVER` of 2 as unsupported. The pixel formats
+images, frames or tiles) and a `DVER` of 3 as unsupported; version 1 files
+written chunk by chunk in the test open as images. The pixel formats
 convert both ways for every RGB565 value; quantising, dithering and median
 cut give what they should. PNGs made in the test with Node's zlib, in
 every colour type and bit depth, every row filter, interlaced and with
 transparency, read back pixel for pixel; written PNGs read back and their
-data reads in Node's zlib. Drawing, sheets, duplicate tiles, animation
+data reads in Node's zlib. Drawing, sheets, duplicate frames, animation
 timing and the remapping of animations are checked, and so are both
 converters end to end, and the page's joined copy of the library.
 
