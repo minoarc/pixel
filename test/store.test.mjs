@@ -48,6 +48,15 @@ if (fs.existsSync(LIBRARY)) {
   check(t && t.items[0].meta === '2 graphics files · d', 'the picker counts graphics files');
 }
 
+// ---------------------------------------------------------------- 2c. the disk helpers load
+{
+  const box = {};
+  box.globalThis = box;
+  vm.runInNewContext(fs.readFileSync(path.join(ROOT, 'lib', 'minoarc-files.js'), 'utf8'), box);
+  const F = box.MinoarcFiles;
+  check(!!F && ['save', 'open', 'download', 'onDrop'].every((k) => typeof F[k] === 'function'), 'the disk helpers set globalThis.MinoarcFiles with save, open, download and onDrop');
+}
+
 // ---------------------------------------------------------------- 3. the build
 {
   const { pageHtml } = await import('../scripts/build.mjs');
@@ -57,6 +66,8 @@ if (fs.existsSync(LIBRARY)) {
   check(app > store, 'the store comes before the editor in the built page');
   const picker = html.indexOf('globalThis.MinoarcPicker = {');
   check(picker > store && app > picker, 'the project picker comes after the store and before the editor in the built page');
+  const files = html.indexOf('globalThis.MinoarcFiles = {');
+  check(files > 0 && app > files, 'the disk helpers (MinoarcFiles) come before the editor in the built page');
 }
 
 console.log(`${checks - failed}/${checks} store checks passed`);

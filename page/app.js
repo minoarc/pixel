@@ -1389,33 +1389,24 @@ async function openBuffer(bytes, name, handle) {
   setGraphics(p, name, handle);
   status(`Opened ${name}${project ? ` into ${project.name}` : ''}: ${p.images.length} image${p.images.length === 1 ? '' : 's'}, ${p.anims.length} animation${p.anims.length === 1 ? '' : 's'}.`);
 }
+// Opening and saving go through MinoarcFiles (lib/minoarc-files.js): the browser's dialogs where it
+// has them and they may be used here, else the page's file input and a download.
 async function openFile() {
-  if (window.showOpenFilePicker) {
-    try {
-      const [h] = await showOpenFilePicker({ types: [{ description: 'Minoarc graphics or PNG picture', accept: { 'application/octet-stream': ['.rgfx'], 'image/png': ['.png'] } }] });
-      const f = await h.getFile();
-      return openBuffer(new Uint8Array(await f.arrayBuffer()), f.name, /\.rgfx$/i.test(f.name) ? h : null);
-    } catch (e) { if (e.name === 'AbortError') return; }
-  }
-  $('file').click();
-}
-async function saveBytes(bytes, name, description, ext) {
   try {
-    if (window.showSaveFilePicker) {
-      const h = await showSaveFilePicker({ suggestedName: name, types: [{ description, accept: { 'application/octet-stream': [ext] } }] });
-      const w = await h.createWritable(); await w.write(bytes); await w.close();
-      status(`Saved ${h.name} (${bytes.length} bytes).`);
-      return h;
-    }
-    download(bytes, name);
-    status(`Downloaded ${name} (${bytes.length} bytes).`);
-    return null;
-  } catch (e) { if (e.name !== 'AbortError') status('Cannot save: ' + e.message, true); return undefined; }
+    const r = await MinoarcFiles.open({ description: 'Minoarc graphics or PNG picture', accept: { 'application/octet-stream': ['.rgfx'], 'image/png': ['.png'] },
+      fallback: () => $('file').click() });
+    if (r) return openBuffer(new Uint8Array(await r.file.arrayBuffer()), r.file.name, /\.rgfx$/i.test(r.file.name) ? r.handle : null);
+  } catch (e) { status('Cannot open: ' + e.message, true); }
 }
-function download(bytes, name) {
-  const a = Object.assign(document.createElement('a'), { href: URL.createObjectURL(new Blob([bytes])), download: name });
-  document.body.append(a); a.click(); a.remove();
-  setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+// Saves over `handle` when given, else through the save dialog, else as a download:
+// the new handle, null after a download, undefined when cancelled or failed.
+async function saveBytes(bytes, name, description, ext, handle = null) {
+  try {
+    const r = await MinoarcFiles.save(bytes, { name, description, handle, accept: { [ext === '.png' ? 'image/png' : 'application/octet-stream']: [ext] } });
+    if (!r) return undefined;
+    status(`${r.downloaded ? 'Downloaded' : 'Saved'} ${r.fileName} (${bytes.length} bytes).`);
+    return r.handle;
+  } catch (e) { status('Cannot save: ' + e.message, true); return undefined; }
 }
 async function save(as) {
   commitFloat();
@@ -1423,17 +1414,10 @@ async function save(as) {
   let bytes;
   try { bytes = S.writeRgfx(P); } catch (e) { return status('Cannot write the file: ' + e.message, true); }
   const name = fileBase(P.name) + '.rgfx';
-  try {
-    if (!as && fileHandle && fileHandle.createWritable) {
-      const w = await fileHandle.createWritable(); await w.write(bytes); await w.close();
-      status(`Saved ${fileHandle.name} (${bytes.length} bytes).`);
-    } else {
-      const h = await saveBytes(bytes, as || !fileName ? name : fileName, 'Minoarc graphics', '.rgfx');
-      if (h === undefined) return;
-      if (h) { fileHandle = h; fileName = h.name; } else fileName = as ? name : fileName;
-    }
-    dirty = false; store();
-  } catch (e) { if (e.name !== 'AbortError') status('Cannot save: ' + e.message, true); }
+  const h = await saveBytes(bytes, as || !fileName ? name : fileName, 'Minoarc graphics', '.rgfx', as ? null : fileHandle);
+  if (h === undefined) return;
+  if (h) { fileHandle = h; fileName = h.name; } else fileName = as || !fileName ? name : fileName;
+  dirty = false; store();
 }
 
 // ---------------------------------------------------------------- projects
@@ -1621,12 +1605,7 @@ $('pngfile').onchange = async (e) => { const f = e.target.files[0]; e.target.val
 $('exportbtn').onclick = openExport;
 $('undo').onclick = undo;
 $('redo').onclick = redo;
-document.addEventListener('dragover', (e) => e.preventDefault());
-document.addEventListener('drop', async (e) => {
-  e.preventDefault();
-  const f = e.dataTransfer.files[0];
-  if (f) openBuffer(new Uint8Array(await f.arrayBuffer()), f.name);
-});
+MinoarcFiles.onDrop(async ([f]) => openBuffer(new Uint8Array(await f.arrayBuffer()), f.name));
 // The editor's state and anything not yet kept, kept when the page goes away or out of sight;
 // without a project, a warning for changes not saved to disk.
 window.addEventListener('pagehide', () => storeNow());
