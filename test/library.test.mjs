@@ -532,7 +532,7 @@ function makePng({ w, h, type, depth, plte, trns, interlace = false, samples, ex
   const box = { globalThis: null, TextDecoder, TextEncoder };   // what a page has
   box.globalThis = box;
   vm.runInNewContext(bundle(), box);
-  const B = box.SPRITES;
+  const B = box.PIXEL;
   check(B && json(Object.keys(B).sort()) === json(Object.keys(S).sort()), 'bundle: the same names as the modules');
   const p = bigGraphics();
   check(same(B.writeRgfx(p), S.writeRgfx(p)), 'bundle: writes a file byte for byte as the modules do');

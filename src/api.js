@@ -945,7 +945,7 @@ export function makeApi(host, pageRuns = {}) {
   const tools = API_TOOLS.filter((t) => (!t.page || pageRuns[t.name]) && (!t.files || host.files))
     .map((t) => ({ ...t, inputSchema: forHost(t.inputSchema, !!host.files), ...(t.page && { run: pageRuns[t.name] }) }));
   const byName = new Map(tools.map((t) => [t.name, t]));
-  const api = { version: API_VERSION, app: 'sprites', tools: tools.map(toolInfo) };
+  const api = { version: API_VERSION, app: 'pixel', tools: tools.map(toolInfo) };
   const wrap = (fn, name) => {
     host.snapshot();
     try { const r = fn(); host.changed(name); return r; } catch (e) { host.rollback(); throw e; }

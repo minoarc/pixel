@@ -10,7 +10,7 @@
 // and the editor (page/app.js) inlined; docs/api.md and the README's tool list are
 // written from the tool table (scripts/api-doc.mjs).
 // The library is src/, ES modules: bundle() joins them, in the order
-// index.js imports them, into one script that sets globalThis.SPRITES. The
+// index.js imports them, into one script that sets globalThis.PIXEL. The
 // modules keep to a form this can join without a bundler: one-line
 // `import { ... } from './x.js'`, and `export` only in front of top-level
 // declarations (names unique across src/).
@@ -32,15 +32,15 @@ export function bundle() {
     const text = fs.readFileSync(path.join(SRC, name + '.js'), 'utf8');
     for (const line of text.split('\n'))
       if (/^\s*(import|export)\b/.test(line) && !IMPORT.test(line) &&
-          !/^export (function|const|let|class) /.test(line) && line !== 'export default SPRITES;')
+          !/^export (function|const|let|class) /.test(line) && line !== 'export default PIXEL;')
         throw new Error(`src/${name}.js: "${line.trim()}" is not a form scripts/build.mjs can join`);
     const body = text.split('\n')
-      .filter((l) => !IMPORT.test(l) && l !== 'export default SPRITES;')
+      .filter((l) => !IMPORT.test(l) && l !== 'export default PIXEL;')
       .map((l) => l.replace(/^export (function|const|let|class) /, '$1 '))
       .join('\n');
     return `// ---- src/${name}.js\n${body}`;
   });
-  return `(function () {\n'use strict';\n${parts.join('\n')}\nglobalThis.SPRITES = SPRITES;\n})();\n`;
+  return `(function () {\n'use strict';\n${parts.join('\n')}\nglobalThis.PIXEL = PIXEL;\n})();\n`;
 }
 
 // The page with its placeholders filled; </ is written <\/ so nothing ends the script early.
@@ -54,7 +54,7 @@ function page(file, fills) {
 }
 
 // The whole page, as dist/index.html holds it.
-export const pageHtml = () => page('page/index.html', [['/*SPRITES_JS*/', bundle()],
+export const pageHtml = () => page('page/index.html', [['/*PIXEL_JS*/', bundle()],
   ['/*MINOARC_STORE*/', fs.readFileSync(path.join(ROOT, 'lib', 'minoarc-store.js'), 'utf8')],
   ['/*APP_JS*/', fs.readFileSync(path.join(ROOT, 'page', 'app.js'), 'utf8')]]);
 
