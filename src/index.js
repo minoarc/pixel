@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Minoarc graphics: the library of the editor (page/index.html) and the
 // converters. The chunk container, the console's pixel formats, palettes
-// and quantisation, PNG reading and writing, .rgfx files (palettes, tile
-// sets, sprites and animations), pictures and sheets; the editor's functions
+// and quantisation, PNG reading and writing, .rgfx files (palettes, images
+// used as sprites or tiles, and their animations), pictures and sheets; the editor's functions
 // as tools for scripts and AI agents (api.js), and offered through WebMCP.
 //
 // The modules of src/ as one object: `import PIXEL from` this file (Node),
@@ -14,10 +14,10 @@ import { BYTES_PER_PIXEL, FORMAT_NAMES, RGB565_TRANSPARENT, TRANSPARENT, VFMT_AR
 import { adler32, inflate, zlibInflate } from './inflate.js';
 import { deflate, zlibDeflate } from './deflate.js';
 import { decodePng, encodePng, isPng } from './png.js';
-import { ANIM_LOOP, ANIM_PINGPONG, MAX_ENTRIES, MAX_FRAMES, MAX_SPRITE, MAX_TILES, NAME_BYTES, RGFX_DVER, EDITOR_TAG, animEntryAt, animPath, applyOrder, bankColours, checkGraphics, dateText, fitName, moveOrder, newAnim, newGraphics, newSprite, newTileSet, paletteBytes, readRgfx, remapFrames, remapSprites, spriteBytes, textDate, tilesetBytes, writeRgfx } from './rgfx.js';
-import { allOf, cropBuffer, cutSheet, dedupeTiles, ellipsePoints, flipH, flipV, floodPoints, linePoints, rectPoints, resizeBuffer, rotate90, sameBuffer, sheetOf, shiftWrap } from './draw.js';
-import { TILE_SHEET_COLS, convertAsset, frameSheet, pictureFrames, pictureTiles, pictureValues, sheetPng, tileSheet } from './assets.js';
-import { API_TOOLS, API_VERSION, base64ToBytes, bytesToBase64, checkInput, colourHex, fixSelection, guessFrame, importPicture, makeApi, memoryHost, parseColour, pixelJson, pixelValue, graphicsSummary, retileSet, toolInfo } from './api.js';
+import { ANIM_LOOP, ANIM_PINGPONG, MAX_ENTRIES, MAX_FRAMES, MAX_SIZE, NAME_BYTES, RGFX_DVER, EDITOR_TAG, IMAGE_TAG, animEntryAt, animPath, animPicture, applyOrder, bankColours, checkGraphics, dateText, fitName, imageBytes, insertMap, moveOrder, newAnim, newGraphics, newImage, orderMap, paletteBytes, readRgfx, remapFrames, remapImages, retileMap, textDate, tileSizeOf, writeRgfx } from './rgfx.js';
+import { allOf, cropBuffer, cutSheet, dedupeFrames, ellipsePoints, flipH, flipV, floodPoints, linePoints, rectPoints, resizeBuffer, rotate90, sameBuffer, sheetOf, shiftWrap } from './draw.js';
+import { SHEET_COLS, convertImage, frameSheet, pictureFrames, pictureValues, sheetPng } from './assets.js';
+import { API_TOOLS, API_VERSION, base64ToBytes, bytesToBase64, checkInput, colourHex, fixSelection, guessFrame, importPicture, makeApi, memoryHost, parseColour, pixelJson, pixelValue, graphicsSummary, retileImage, toolInfo } from './api.js';
 import { mcpContent, registerWebMcp } from './webmcp.js';
 
 const PIXEL = {
@@ -26,14 +26,14 @@ const PIXEL = {
   BYTES_PER_PIXEL, FORMAT_NAMES, RGB565_TRANSPARENT, TRANSPARENT, VFMT_ARGB8888, VFMT_INDEXED8, VFMT_RGB565, argbToHex, argbToRgb565,
   argbToValue, convertPixels, fromArgb, hexToArgb, isTransparent, packPixels, rgb565ToArgb, toArgb, unpackPixels, validFormat, valueToArgb,
   adler32, inflate, zlibInflate, deflate, zlibDeflate, decodePng, encodePng, isPng,
-  ANIM_LOOP, ANIM_PINGPONG, MAX_ENTRIES, MAX_FRAMES, MAX_SPRITE, MAX_TILES, NAME_BYTES, RGFX_DVER, EDITOR_TAG, animEntryAt, animPath,
-  applyOrder, bankColours, checkGraphics, dateText, fitName, moveOrder, newAnim, newGraphics, newSprite, newTileSet, paletteBytes, readRgfx,
-  remapFrames, remapSprites, spriteBytes, textDate, tilesetBytes, writeRgfx,
-  allOf, cropBuffer, cutSheet, dedupeTiles, ellipsePoints, flipH, flipV, floodPoints, linePoints, rectPoints, resizeBuffer, rotate90,
+  ANIM_LOOP, ANIM_PINGPONG, MAX_ENTRIES, MAX_FRAMES, MAX_SIZE, NAME_BYTES, RGFX_DVER, EDITOR_TAG, IMAGE_TAG, animEntryAt, animPath, animPicture,
+  applyOrder, bankColours, checkGraphics, dateText, fitName, imageBytes, insertMap, moveOrder, newAnim, newGraphics, newImage, orderMap, paletteBytes, readRgfx,
+  remapFrames, remapImages, retileMap, textDate, tileSizeOf, writeRgfx,
+  allOf, cropBuffer, cutSheet, dedupeFrames, ellipsePoints, flipH, flipV, floodPoints, linePoints, rectPoints, resizeBuffer, rotate90,
   sameBuffer, sheetOf, shiftWrap,
-  TILE_SHEET_COLS, convertAsset, frameSheet, pictureFrames, pictureTiles, pictureValues, sheetPng, tileSheet,
+  SHEET_COLS, convertImage, frameSheet, pictureFrames, pictureValues, sheetPng,
   API_TOOLS, API_VERSION, base64ToBytes, bytesToBase64, checkInput, colourHex, fixSelection, guessFrame, importPicture, makeApi, memoryHost,
-  parseColour, pixelJson, pixelValue, graphicsSummary, retileSet, toolInfo,
+  parseColour, pixelJson, pixelValue, graphicsSummary, retileImage, toolInfo,
   mcpContent, registerWebMcp,
 };
 export default PIXEL;

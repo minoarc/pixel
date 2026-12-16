@@ -19,11 +19,12 @@
 import { defaultPalette, makePalette } from './quantize.js';
 import { FORMAT_NAMES, RGB565_TRANSPARENT, TRANSPARENT, VFMT_INDEXED8, VFMT_RGB565, argbToValue, rgb565ToArgb, toArgb } from './pixels.js';
 import { decodePng, encodePng } from './png.js';
-import { ANIM_LOOP, ANIM_PINGPONG, MAX_ENTRIES, MAX_FRAMES, MAX_TILES, animEntryAt, animPath, applyOrder, bankColours, dateText, fitName, moveOrder, newAnim, newGraphics, newSprite, newTileSet, paletteBytes, readRgfx, remapFrames, remapSprites, spriteBytes, textDate, tilesetBytes, writeRgfx } from './rgfx.js';
-import { cutSheet, dedupeTiles, ellipsePoints, flipH, flipV, floodPoints, linePoints, rectPoints, resizeBuffer, rotate90, sheetOf, shiftWrap } from './draw.js';
-import { convertAsset, frameSheet, pictureFrames, pictureTiles, sheetPng, tileSheet } from './assets.js';
+import { ANIM_LOOP, ANIM_PINGPONG, MAX_ENTRIES, MAX_FRAMES, animEntryAt, animPath, animPicture, applyOrder, bankColours, dateText, fitName, imageBytes, insertMap, moveOrder, newAnim, newGraphics, newImage, paletteBytes, readRgfx, remapFrames, remapImages, retileMap, textDate, tileSizeOf, writeRgfx } from './rgfx.js';
+import { cutSheet, dedupeFrames, ellipsePoints, flipH, flipV, floodPoints, linePoints, rectPoints, resizeBuffer, rotate90, sheetOf, shiftWrap } from './draw.js';
+import { convertImage, frameSheet, pictureFrames, sheetPng } from './assets.js';
 
-export const API_VERSION = 1;
+// 2: one kind of picture, the image (used as a sprite or as tiles), in place of tile sets and sprites.
+export const API_VERSION = 2;
 
 // ---------------------------------------------------------------- base64
 
@@ -63,10 +64,8 @@ const sBool = (description, def) => ({ type: 'boolean', description, ...(def !==
 const sStr = (description, extra) => ({ type: 'string', description, ...extra });
 const sObj = (properties, required = [], description) => ({ type: 'object', ...(description && { description }), properties, required, additionalProperties: false });
 
-const S_SPRITE = sInt('The sprite\'s number, from 0.', 0, 65535);
-const S_FRAME = sInt('The frame\'s number in the sprite, from 0.', 0, 65534);
-const S_TILESET = sInt('The tile set\'s number, from 0.', 0, 65535);
-const S_TILE = sInt('The tile\'s number in the tile set, from 0 (tile 0 is never drawn by the console).', 0, 65535);
+const S_IMAGE = sInt('The image\'s number, from 0.', 0, 65535);
+const S_FRAME = sInt('The frame\'s number in the image, from 0 (used as tiles, frame n is tile n).', 0, 65534);
 const S_ANIM = sInt('The animation\'s number, from 0.', 0, 65535);
 const S_BANK = sInt('A palette bank number, 0 to 15.', 0, 15);
 const S_NAME = sStr('A name of at most 16 bytes of UTF-8.', { maxLength: 16 });
@@ -74,10 +73,10 @@ const S_FORMAT = sStr('The pixel format: INDEXED8 (a colour number 0-255 a pixel
   { enum: ['INDEXED8', 'RGB565', 'ARGB8888'] });
 const S_COLOUR = { type: ['integer', 'string'], description: 'A colour. INDEXED8: a colour number 0-255 of the bank (0 is transparent), or "#rrggbb" for the nearest colour of the bank. RGB565 and ARGB8888: "#rrggbb" or "#rrggbbaa" (alpha 00-ff; in RGB565 alpha below 80 is transparent). "transparent" in every format.' };
 const S_DITHER = sBool('Dither (Floyd-Steinberg) when colours are matched to a bank.', false);
-const S_TARGET = sObj({ sprite: S_SPRITE, frame: S_FRAME, tileSet: S_TILESET, tile: S_TILE }, [],
-  'A picture: {"sprite": n, "frame": n} (frame 0 if left out) or {"tileSet": n, "tile": n} (tile 1 if left out).');
-const S_ENTRIES = { type: 'array', minItems: 1, maxItems: MAX_ENTRIES, description: 'The entries in the order they play, 1 to 1024: each shows a frame of the sprite for a number of ticks (1/60 s).',
-  items: sObj({ frame: S_FRAME, ticks: sInt('How long the frame shows, in ticks of 1/60 s, 1 to 65535.', 1, 65535, 8) }, ['frame']) };
+const S_TARGET = sObj({ image: S_IMAGE, frame: S_FRAME }, ['image'], 'A picture: {"image": n, "frame": n} (frame 0 if left out).');
+const S_ENTRIES = { type: 'array', minItems: 1, maxItems: MAX_ENTRIES, description: 'The entries in the order they play, 1 to 1024: each shows a frame of the image for a number of ticks (1/60 s).',
+  items: sObj({ frame: { ...S_FRAME, description: 'The frame shown, from 0.' }, ticks: sInt('How long it shows, in ticks of 1/60 s, 1 to 65535.', 1, 65535, 8) }, ['frame']) };
+const S_TILE = sInt('The tile it animates when the image is used as tiles: wherever a tile map places this tile (1 on), the game shows the entries\' frames in turn, as water or a torch does. 0 for none.', 0, 65534);
 const S_SCALE = (def, max) => sInt(`Each pixel drawn as scale x scale pixels, 1 to ${max}.`, 1, max, def);
 
 const typeOf = (v) => (v === null ? 'null' : Array.isArray(v) ? 'array' : Number.isInteger(v) ? 'integer' : typeof v);
@@ -118,8 +117,8 @@ export function checkInput(schema, v, where = 'input') {
 // ---------------------------------------------------------------- finding things
 
 const IDX = VFMT_INDEXED8;
-const KIND_LISTS = { tileSet: 'tilesets', sprite: 'sprites', animation: 'anims' };
-const KIND_WORDS = { tileSet: 'tile set', sprite: 'sprite', animation: 'animation' };
+const KIND_LISTS = { image: 'images', animation: 'anims' };
+const KIND_WORDS = { image: 'image', animation: 'animation' };
 const apiClamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
 const formatNumber = (name) => FORMAT_NAMES.indexOf(name);
 
@@ -154,21 +153,11 @@ function apiNewBank(p, ctx, bank) {
   return bankColours(p, s) ? s : p.palFirst;
 }
 
-// A picture of a tile set or sprite: { asset, list, k, w, h, format, bank, label }.
-function apiTarget(p, t, { write = false } = {}) {
-  const hasS = t.sprite !== undefined, hasT = t.tileSet !== undefined;
-  if (hasS === hasT) throw new Error('target needs either "sprite" (and "frame") or "tileSet" (and "tile").');
-  if (hasS) {
-    if (t.tile !== undefined) throw new Error('target: "tile" goes with "tileSet"; a sprite has "frame".');
-    const s = apiItem(p, 'sprite', t.sprite), f = t.frame ?? 0;
-    if (f >= s.frames.length) throw new Error(`Sprite ${t.sprite} has frames 0 to ${s.frames.length - 1}; there is no frame ${f}.`);
-    return { asset: s, list: s.frames, k: f, w: s.w, h: s.h, format: s.format, bank: bankColours(p, s.bank), label: `sprite ${t.sprite} frame ${f}` };
-  }
-  if (t.frame !== undefined) throw new Error('target: "frame" goes with "sprite"; a tile set has "tile".');
-  const ts = apiItem(p, 'tileSet', t.tileSet), k = t.tile ?? 1;
-  if (k >= ts.tiles.length) throw new Error(`Tile set ${t.tileSet} has tiles 0 to ${ts.tiles.length - 1}; there is no tile ${k}.`);
-  if (write && k === 0) throw new Error('Tile 0 is never drawn by the console and stays empty: draw on tiles 1 on.');
-  return { asset: ts, list: ts.tiles, k, w: ts.size, h: ts.size, format: ts.format, bank: bankColours(p, ts.bank), label: `tile set ${t.tileSet} tile ${k}` };
+// A frame of an image: { asset, list, k, w, h, format, bank, label }.
+function apiTarget(p, t) {
+  const s = apiItem(p, 'image', t.image), f = t.frame ?? 0;
+  if (f >= s.frames.length) throw new Error(`Image ${t.image} has frames 0 to ${s.frames.length - 1}; there is no frame ${f}.`);
+  return { asset: s, list: s.frames, k: f, w: s.w, h: s.h, format: s.format, bank: bankColours(p, s.bank), label: `image ${t.image} frame ${f}` };
 }
 
 // ---------------------------------------------------------------- colours
@@ -203,29 +192,27 @@ export function pixelValue(format, bank, c, where = 'colour') {
 
 const animTicks = (a) => animPath(a).reduce((n, k) => n + a.entries[k].ticks, 0);
 export function graphicsSummary(p, selection) {
-  const users = (n) => [...p.tilesets, ...p.sprites].filter((a) => a.format === IDX && a.bank === n).length;
+  const users = (n) => p.images.filter((a) => a.format === IDX && a.bank === n).length;
   return {
     name: p.name, author: p.auth, description: p.desc, licence: p.licn, version: p.tver, date: dateText(p.date),
     firstBank: p.palFirst,
     banks: p.banks.map((_, i) => ({ bank: p.palFirst + i, usedBy: users(p.palFirst + i) })),
-    tileSets: p.tilesets.map((t, i) => ({ index: i, name: t.name, format: FORMAT_NAMES[t.format], tileSize: t.size, bank: t.format === IDX ? t.bank : null, tiles: t.tiles.length })),
-    sprites: p.sprites.map((s, i) => ({ index: i, name: s.name, format: FORMAT_NAMES[s.format], width: s.w, height: s.h, bank: s.format === IDX ? s.bank : null,
-      frames: s.frames.length, originX: s.ox, originY: s.oy })),
-    animations: p.anims.map((a, i) => ({ index: i, name: a.name, sprite: a.sprite, loop: !!(a.flags & ANIM_LOOP), pingPong: !!(a.flags & ANIM_PINGPONG),
+    images: p.images.map((s, i) => ({ index: i, name: s.name, format: FORMAT_NAMES[s.format], width: s.w, height: s.h, bank: s.format === IDX ? s.bank : null,
+      frames: s.frames.length, originX: s.ox, originY: s.oy, tileSize: tileSizeOf(s) || null })),
+    animations: p.anims.map((a, i) => ({ index: i, name: a.name, image: a.image, tile: a.tile,
+      loop: !!(a.flags & ANIM_LOOP), pingPong: !!(a.flags & ANIM_PINGPONG),
       entries: a.entries.map((e) => ({ frame: e.frame, ticks: e.ticks })), ticks: animTicks(a) })),
     ...(selection && { selection }),
   };
 }
 
-// The selection kept pointing at things that exist: { kind, index, frame, tile, entry, bank }.
+// The selection kept pointing at things that exist: { kind, index, frame, entry, bank }.
 export function fixSelection(p, sel) {
   const list = (k) => p[KIND_LISTS[k]];
-  if (!KIND_LISTS[sel.kind] || !list(sel.kind).length) sel.kind = p.sprites.length ? 'sprite' : p.tilesets.length ? 'tileSet' : p.anims.length ? 'animation' : 'sprite';
+  if (!KIND_LISTS[sel.kind] || !list(sel.kind).length) sel.kind = p.images.length || !p.anims.length ? 'image' : 'animation';
   sel.index = apiClamp(sel.index | 0, 0, Math.max(0, list(sel.kind).length - 1));
-  const s = sel.kind === 'sprite' ? p.sprites[sel.index] : sel.kind === 'animation' && p.anims[sel.index] ? p.sprites[p.anims[sel.index].sprite] : null;
+  const s = sel.kind === 'image' ? p.images[sel.index] : null;
   sel.frame = s ? apiClamp(sel.frame | 0, 0, s.frames.length - 1) : 0;
-  const t = sel.kind === 'tileSet' ? p.tilesets[sel.index] : null;
-  sel.tile = t ? apiClamp(sel.tile | 0, 0, t.tiles.length - 1) : 1;
   const a = sel.kind === 'animation' ? p.anims[sel.index] : null;
   sel.entry = a ? apiClamp(sel.entry | 0, 0, a.entries.length - 1) : 0;
   sel.bank = p.banks.length ? apiClamp(sel.bank | 0, p.palFirst, p.palFirst + p.banks.length - 1) : 0;
@@ -234,16 +221,20 @@ export function fixSelection(p, sel) {
 
 // ---------------------------------------------------------------- assets
 
-// A tile set's tiles made `size` x `size`: the tiles after tile 0 joined four by four
-// (8 to 16: 1-4 become 1, in the order top left, top right, bottom left, bottom right) or each cut into four (16 to 8).
-export function retileSet(t, size) {
-  if (size === t.size) return;
-  const fill = TRANSPARENT[t.format];
-  const sheet = sheetOf(t.tiles.slice(1), t.size, t.size, t.size === 8 ? 2 : 1, fill);
-  const pieces = t.tiles.length > 1 ? cutSheet(sheet.buf, sheet.w, sheet.h, size, size, fill) : [];
-  if (pieces.length + 1 > MAX_TILES) throw new Error(`Cut into ${size} x ${size}, the tile set would have ${pieces.length + 1} tiles; 65536 at most.`);
-  t.tiles = [new Uint32Array(size * size).fill(fill), ...pieces];
-  t.size = size;
+// An image of tiles made `size` x `size` (8 or 16): the frames after frame 0 (the empty tile)
+// joined four by four (8 to 16: 1-4 become 1, in the order top left, top right, bottom left,
+// bottom right) or each cut into four (16 to 8). The image must be 8 x 8 or 16 x 16.
+export function retileImage(img, size) {
+  const from = tileSizeOf(img);
+  if (!from) throw new Error(`The image is ${img.w} x ${img.h}; only an image of 8 x 8 or 16 x 16 tiles changes tile size.`);
+  if (size === from) return;
+  const fill = TRANSPARENT[img.format];
+  const sheet = sheetOf(img.frames.slice(1), from, from, from === 8 ? 2 : 1, fill);
+  const pieces = img.frames.length > 1 ? cutSheet(sheet.buf, sheet.w, sheet.h, size, size, fill) : [];
+  if (pieces.length + 1 > MAX_FRAMES) throw new Error(`Cut into ${size} x ${size}, the image would have ${pieces.length + 1} frames; 65535 at most.`);
+  img.frames = [new Uint32Array(size * size).fill(fill), ...pieces];
+  img.w = img.h = size;
+  img.ox = img.oy = 0;
 }
 
 // The frame size a sheet most likely has: square frames along a strip, else the whole picture.
@@ -255,17 +246,18 @@ export function guessFrame(pw, ph) {
   return [fit(pw), fit(ph)];
 }
 
-// A picture (decodePng) cut into tiles or frames, put into an asset or a new one; what Import PNG does.
-// o: { into: 'sprite' | 'tileSet', index: an asset's number or null for a new one, replace, frameWidth, frameHeight
-// (new sprites), tileSize (new tile sets), format (new assets), colours: 'bank' | 'new', bank, dither, skipEmpty,
-// dedupe (tile sets), name (new assets) }. Returns { kind, index, added, bank, newBank, kept }.
+// A picture (decodePng) cut into frames, put into an image or a new one; what Import PNG does.
+// o: { index: an image's number or null for a new one, replace, frameWidth, frameHeight (new images),
+// format (new images), colours: 'bank' | 'new', bank, dither, skipEmpty, dedupe, emptyFirst (frame 0
+// left empty before the pieces, for the empty tile of a tile map: a new image, or with replace),
+// name (new images) }. Returns { index, name, added, bank, newBank, kept }.
 export function importPicture(p, pic, o) {
-  const tiles = o.into === 'tileSet', isNew = o.index == null, list = tiles ? p.tilesets : p.sprites;
-  let a = isNew ? null : apiItem(p, o.into, o.index);
+  const isNew = o.index == null, list = p.images;
+  let a = isNew ? null : apiItem(p, 'image', o.index);
   const fmt = isNew ? o.format : a.format;
   let bankNo = isNew ? o.bank : a.bank, newBank = false;
   if (fmt === IDX && (!p.banks.length || o.colours === 'new')) {
-    if (!isNew && p.banks.length) throw new Error('A new bank of the picture\'s colours is made only for a new sprite or tile set; an existing one keeps its bank.');
+    if (!isNew && p.banks.length) throw new Error('A new bank of the picture\'s colours is made only for a new image; an existing one keeps its bank.');
     if (p.banks.length && p.palFirst + p.banks.length >= 16) throw new Error('There is no room for a new bank: there are 16 banks (0-15) at most.');
     const b = makePalette(pic.argb, { order: pic.palette ? Array.from(pic.palette) : [] });
     if (!p.banks.length) { p.palFirst = 0; p.banks = [b]; } else p.banks.push(b);
@@ -273,29 +265,25 @@ export function importPicture(p, pic, o) {
   }
   const bank = fmt === IDX ? apiBank(p, bankNo) : bankColours(p, bankNo);
   const base = fitName(String(o.name || 'picture').replace(/\.[^.]*$/, '')) || 'picture';
-  let added, kept;
-  if (tiles) {
-    const size = isNew ? o.tileSize : a.size;
-    const pieces = pictureTiles(pic, size, fmt, bank, { dither: !!o.dither, skipEmpty: !!o.skipEmpty });
-    if (isNew) { a = newTileSet(apiName(undefined, list, base), { format: fmt, size, bank: fmt === IDX ? bankNo : 0, count: 1 }); list.push(a); }
-    a.tiles = o.replace ? [a.tiles[0], ...pieces] : a.tiles.concat(pieces);
-    if (o.dedupe) a.tiles = dedupeTiles(a.tiles).tiles;
-    if (a.tiles.length > MAX_TILES) { a.tiles = a.tiles.slice(0, MAX_TILES); kept = MAX_TILES; }
-    added = pieces.length;
-  } else {
-    const w = isNew ? o.frameWidth : a.w, h = isNew ? o.frameHeight : a.h;
-    const frames = pictureFrames(pic, w, h, fmt, bank, { dither: !!o.dither, max: MAX_FRAMES });
-    if (isNew) { a = newSprite(apiName(undefined, list, base), { w, h, format: fmt, bank: fmt === IDX ? bankNo : 0 }); a.frames = frames; list.push(a); }
-    else if (o.replace) {
-      const keep = Array.from({ length: Math.min(a.frames.length, frames.length) }, (_, k) => k);
-      a.frames = frames; remapFrames(p, list.indexOf(a), keep);
-    } else {
-      a.frames = a.frames.concat(frames);
-      if (a.frames.length > MAX_FRAMES) { a.frames = a.frames.slice(0, MAX_FRAMES); kept = MAX_FRAMES; }
-    }
-    added = frames.length;
+  const w = isNew ? o.frameWidth : a.w, h = isNew ? o.frameHeight : a.h;
+  const pieces = pictureFrames(pic, w, h, fmt, bank, { dither: !!o.dither, skipEmpty: !!o.skipEmpty });
+  const fresh = isNew || o.replace, empty = () => new Uint32Array(w * h).fill(TRANSPARENT[fmt]);
+  if (!fresh && o.emptyFirst) throw new Error('emptyFirst goes with a new image or replace: frames added to an image go after its own.');
+  const old = a ? a.frames.length : 0;
+  if (isNew) { a = newImage(apiName(undefined, list, base), { w, h, format: fmt, bank: fmt === IDX ? bankNo : 0 }); list.push(a); }
+  const index = list.indexOf(a);
+  a.frames = fresh ? [...(o.emptyFirst ? [empty()] : []), ...pieces] : a.frames.concat(pieces);
+  if (!a.frames.length) a.frames = [empty()];
+  let map = fresh ? (f) => (f < a.frames.length ? f : -1) : (f) => f;
+  if (o.dedupe) {
+    const d = dedupeFrames(a.frames), before = map;
+    a.frames = d.frames;
+    map = (f) => { const n = before(f); return n >= 0 && n < d.map.length ? d.map[n] : -1; };
   }
-  return { kind: o.into, index: list.indexOf(a), name: a.name, added, bank: fmt === IDX ? bankNo : null, newBank, ...(kept && { kept }) };
+  let kept;
+  if (a.frames.length > MAX_FRAMES) { a.frames = a.frames.slice(0, MAX_FRAMES); kept = MAX_FRAMES; }
+  if (!isNew) remapFrames(p, index, (f) => { const n = map(f); return n < a.frames.length && f < old ? n : -1; });
+  return { index, name: a.name, added: pieces.length, bank: fmt === IDX ? bankNo : null, newBank, ...(kept && { kept }) };
 }
 
 // Pixel values scaled up s times, nearest neighbour.
@@ -310,27 +298,21 @@ function checkArea(w, h, s) {
   if (w * s * h * s > 16777216) throw new Error(`The picture would be ${w * s} x ${h * s} pixels; make scale smaller (16 million pixels at most).`);
 }
 
-// The picture of a sprite frame, a tile, a whole sheet or an animation at a tick, from the input of exportPng / renderPng.
+// The picture of a frame, an image's frames as a sheet, or an animation at a tick, from the input of exportPng / renderPng.
 function apiPicture(p, input) {
-  const given = ['sprite', 'tileSet', 'animation'].filter((k) => input[k] !== undefined);
-  if (given.length !== 1) throw new Error('Give one of "sprite", "tileSet" or "animation".');
+  const given = ['image', 'animation'].filter((k) => input[k] !== undefined);
+  if (given.length !== 1) throw new Error('Give one of "image" or "animation".');
   if (input.animation !== undefined) {
-    const an = apiItem(p, 'animation', input.animation), s = apiItem(p, 'sprite', an.sprite);
-    const { entry } = animEntryAt(an, input.tick ?? 0), f = Math.min(an.entries[entry].frame, s.frames.length - 1);
-    return { asset: s, w: s.w, h: s.h, buf: s.frames[f], entry, frame: f };
+    if (input.frame !== undefined) throw new Error('"frame" goes with "image"; an animation shows the frame of its tick.');
+    const an = apiItem(p, 'animation', input.animation);
+    apiItem(p, 'image', an.image);
+    const { done, ...pic } = animPicture(p, an, input.tick ?? 0);
+    return pic;
   }
-  if (input.sprite !== undefined) {
-    if (input.tile !== undefined) throw new Error('"tile" goes with "tileSet".');
-    const s = apiItem(p, 'sprite', input.sprite);
-    if (input.frame === undefined) return { asset: s, ...frameSheet(s) };
-    const t = apiTarget(p, { sprite: input.sprite, frame: input.frame });
-    return { asset: s, w: t.w, h: t.h, buf: t.list[t.k] };
-  }
-  if (input.frame !== undefined) throw new Error('"frame" goes with "sprite".');
-  const ts = apiItem(p, 'tileSet', input.tileSet);
-  if (input.tile === undefined) return { asset: ts, ...tileSheet(ts) };
-  const t = apiTarget(p, { tileSet: input.tileSet, tile: input.tile });
-  return { asset: ts, w: t.w, h: t.h, buf: t.list[t.k] };
+  const s = apiItem(p, 'image', input.image);
+  if (input.frame === undefined) return { asset: s, ...frameSheet(s, input.columns) };
+  const t = apiTarget(p, { image: input.image, frame: input.frame });
+  return { asset: s, w: t.w, h: t.h, buf: t.list[t.k] };
 }
 
 // ---------------------------------------------------------------- the tools
@@ -341,14 +323,21 @@ const changeList = (p, kind, i, to) => {
   if (to >= list.length) throw new Error(`"to" must be 0 to ${list.length - 1}.`);
   const order = moveOrder(list.length, i, to);
   p[KIND_LISTS[kind]] = applyOrder(list, order);
-  if (kind === 'sprite') remapSprites(p, order);
+  if (kind === 'image') remapImages(p, order);
 };
-const copyOf = (a) => (a.tiles ? { ...a, tiles: a.tiles.slice() } : a.frames ? { ...a, frames: a.frames.slice() } : { ...a, entries: a.entries.map((e) => ({ ...e })) });
+const copyOf = (a) => (a.frames ? { ...a, frames: a.frames.slice() } : { ...a, entries: a.entries.map((e) => ({ ...e })) });
 
-function checkEntries(p, sprite, entries) {
-  const s = apiItem(p, 'sprite', sprite);
-  entries.forEach((e, i) => { if (e.frame >= s.frames.length) throw new Error(`entries[${i}].frame is ${e.frame}, but sprite ${sprite} has frames 0 to ${s.frames.length - 1}.`); });
+function checkEntries(p, image, entries) {
+  const s = apiItem(p, 'image', image);
+  entries.forEach((e, i) => {
+    if (e.frame >= s.frames.length) throw new Error(`entries[${i}].frame is ${e.frame}, but image ${image} has frames 0 to ${s.frames.length - 1}.`);
+  });
   return entries.map((e) => ({ frame: e.frame, ticks: e.ticks }));
+}
+function checkTile(p, image, tile) {
+  const s = apiItem(p, 'image', image);
+  if (tile && tile >= s.frames.length) throw new Error(`tile is ${tile}, but image ${image} has frames 0 to ${s.frames.length - 1} (tile 0 is none).`);
+  return tile;
 }
 
 // Standard tools for list items: duplicate, delete, rename, move.
@@ -366,14 +355,14 @@ function listTools(kind, Kind, numberSchema) {
         return { index: list.length - 1, name: c.name };
       } },
     { name: `delete${Kind}`, title: `Delete a ${w}`, readOnly: false, destructive: true,
-      description: `Deletes a ${w}; the ones after it move down one number.${kind === 'sprite' ? ' The animations that show it are deleted too; the others keep showing their sprites.' : ''}`,
+      description: `Deletes a ${w}; the ones after it move down one number.${kind === 'image' ? ' The animations that show it are deleted too; the others keep showing their images.' : ''}`,
       inputSchema: sObj({ [kind]: numberSchema }, [kind]),
       run(input, { p }) {
         const i = input[kind];
         apiItem(p, kind, i);
-        if (kind === 'sprite') {
-          const before = p.anims.length, order = p.sprites.map((_, k) => k).filter((k) => k !== i);
-          p.sprites = applyOrder(p.sprites, order); remapSprites(p, order);
+        if (kind === 'image') {
+          const before = p.anims.length, order = p.images.map((_, k) => k).filter((k) => k !== i);
+          p.images = applyOrder(p.images, order); remapImages(p, order);
           return { deleted: i, deletedAnimations: before - p.anims.length };
         }
         p[KIND_LISTS[kind]].splice(i, 1);
@@ -384,23 +373,24 @@ function listTools(kind, Kind, numberSchema) {
       inputSchema: sObj({ [kind]: numberSchema, name: S_NAME }, [kind, 'name']),
       run(input, { p }) { const a = apiItem(p, kind, input[kind]); a.name = apiName(input.name, []); return { index: input[kind], name: a.name }; } },
     { name: `move${Kind}`, title: `Move a ${w} in the list`, readOnly: false,
-      description: `Moves a ${w} to another place in the list; the ones between shift by one.${kind === 'sprite' ? ' Animations keep showing the same sprites.' : ''} Returns the new order of numbers.`,
+      description: `Moves a ${w} to another place in the list; the ones between shift by one.${kind === 'image' ? ' Animations keep showing the same images.' : ''}`,
       inputSchema: sObj({ [kind]: numberSchema, to: sInt('The number it gets, from 0.', 0, 65535) }, [kind, 'to']),
       run(input, { p, host }) { changeList(p, kind, input[kind], input.to); host.select({ kind, index: input.to }); return { index: input.to }; } },
   ];
 }
 
 // The fields of a picture import (importPng, openFile of a PNG).
-const IMPORT_FIELDS = { name: sStr('The picture\'s name, used for a new asset\'s name.', { default: 'picture' }),
-      into: sStr('Where the pieces go.', { enum: ['newSprite', 'newTileSet', 'sprite', 'tileSet'], default: 'newSprite' }),
-      index: sInt('The sprite or tile set for into "sprite" or "tileSet"; the selected one if left out.', 0, 65535),
-      replace: sBool('Replace the frames (or tiles 1 on) instead of adding.', false),
-      frameWidth: sInt('New sprite: frame width in pixels, 1 to 256.', 1, 256), frameHeight: sInt('New sprite: frame height in pixels, 1 to 256.', 1, 256),
-      across: sInt('New sprite: frames across the picture (sets frameWidth).', 1, 65535), down: sInt('New sprite: frames down the picture (sets frameHeight).', 1, 65535),
-      tileSize: sInt('New tile set: 8 or 16 pixels a side.', 8, 16, 8), format: { ...S_FORMAT, description: `New asset: ${S_FORMAT.description} INDEXED8 if left out.` },
+const IMPORT_FIELDS = { name: sStr('The picture\'s name, used for a new image\'s name.', { default: 'picture' }),
+      into: sStr('Where the frames go: a new image, or an existing one (cut at its own frame size).', { enum: ['newImage', 'image'], default: 'newImage' }),
+      index: sInt('The image for into "image"; the selected one if left out.', 0, 65535),
+      replace: sBool('Replace the image\'s frames instead of adding to them.', false),
+      frameWidth: sInt('New image: frame width in pixels, 1 to 256.', 1, 256), frameHeight: sInt('New image: frame height in pixels, 1 to 256.', 1, 256),
+      across: sInt('New image: frames across the picture (sets frameWidth).', 1, 65535), down: sInt('New image: frames down the picture (sets frameHeight).', 1, 65535),
+      format: { ...S_FORMAT, description: `New image: ${S_FORMAT.description} INDEXED8 if left out.` },
       colours: sStr('INDEXED8: "bank" matches the colours to a bank, "new" makes a bank of the picture\'s colours.', { enum: ['bank', 'new'] }),
-      bank: { ...S_BANK, description: 'With colours "bank" for a new asset: the bank; the selected one if left out.' },
-      dither: S_DITHER, skipEmpty: sBool('Tile sets: leave out wholly transparent tiles.', false), dedupe: sBool('Tile sets: leave out repeated tiles afterwards.', false) };
+      bank: { ...S_BANK, description: 'With colours "bank" for a new image: the bank; the selected one if left out.' },
+      dither: S_DITHER, skipEmpty: sBool('Leave out wholly transparent frames.', false), dedupe: sBool('Leave out repeated frames afterwards (frame 0 is kept as it is).', false),
+      emptyFirst: sBool('Start with an empty frame 0 and put the pieces after it, for tiles: tile 0 is the empty tile a tile map never draws. For a new image or with replace.', false) };
 // A file path, inside the MCP server's root folder; only where the host has files (the MCP server).
 const S_PATH = (description) => ({ type: 'string', description: `${description} A path inside the MCP server's root folder (MCP server only).`, fileOnly: true });
 
@@ -409,7 +399,7 @@ const T_PIXELS = 'Pixels are colour numbers (INDEXED8) or "#rrggbb" / "#rrggbbaa
 export const API_TOOLS = [
   // ---- the graphics file
   { name: 'getGraphics', title: 'Describe the graphics file', readOnly: true,
-    description: 'Returns the graphics file: its name, author, description, licence, version and date; the palette banks; every tile set (format, tile size in pixels, bank, number of tiles), sprite (format, width and height in pixels, bank, number of frames, origin) and animation (sprite, loop, ping-pong, entries of frame and ticks of 1/60 s); and what the editor has selected. Everything is numbered from 0.',
+    description: 'Returns the graphics file: its name, author, description, licence, version and date; the palette banks; every image (format, width and height in pixels, bank, number of frames, origin, and tileSize 8 or 16 when it can be used as tiles, else null) and animation (image, tile it animates or 0, loop, ping-pong, entries of frame and ticks of 1/60 s); and what the editor has selected. An image is one kind of picture that a game uses as a sprite or, when it is 8 x 8 or 16 x 16, as tiles (frame n is tile n; tile 0 is the empty tile). Everything is numbered from 0.',
     inputSchema: sObj({}),
     run: (input, { p, host }) => graphicsSummary(p, host.selection()) },
   { name: 'setGraphicsInfo', title: 'Set the graphics file\'s name and details', readOnly: false, idempotent: true,
@@ -432,28 +422,22 @@ export const API_TOOLS = [
       return graphicsSummary(p);
     } },
   { name: 'newGraphics', title: 'Start a new graphics file', readOnly: false, destructive: true,
-    description: 'Starts a new graphics file: the default palette in bank 0, one tile set of 16 tiles of 8 x 8 pixels and one sprite of 16 x 16 pixels, both INDEXED8. In the page with a project open it is added to the project, the one open before is kept, and the undo history starts afresh; elsewhere it replaces the graphics file and undo brings the old one back.',
+    description: 'Starts a new graphics file: the default palette in bank 0, an image of 16 x 16 pixels and an image of 16 frames of 8 x 8 pixels (to draw tiles on), both INDEXED8. In the page with a project open it is added to the project, the one open before is kept, and the undo history starts afresh; elsewhere it replaces the graphics file and undo brings the old one back.',
     inputSchema: sObj({}),
-    run(input, { host }) { const p = newGraphics(); host.replace(p); if (host.files) host.files.opened = null; host.select({ kind: 'sprite', index: 0, frame: 0 }); return graphicsSummary(p); } },
+    run(input, { host }) { const p = newGraphics(); host.replace(p); if (host.files) host.files.opened = null; host.select({ kind: 'image', index: 0, frame: 0 }); return graphicsSummary(p); } },
   { name: 'select', title: 'Select what the editor shows', readOnly: false, idempotent: true,
-    description: 'Selects a tile set, sprite or animation in the editor, and the frame, tile, animation entry or palette bank shown. Fields left out stay as they are; changing kind or index starts at frame 0, tile 1 and entry 0. Does not change the graphics file. Returns the selection.',
-    inputSchema: sObj({ kind: sStr('What to select.', { enum: ['tileSet', 'sprite', 'animation'] }), index: sInt('Its number, from 0.', 0, 65535),
-      frame: S_FRAME, tile: S_TILE, entry: sInt('The animation entry, from 0.', 0, 1023), bank: S_BANK }),
+    description: 'Selects an image or an animation in the editor, and the frame, animation entry or palette bank shown. Fields left out stay as they are; changing kind or index starts at frame 0 and entry 0. Does not change the graphics file. Returns the selection.',
+    inputSchema: sObj({ kind: sStr('What to select.', { enum: ['image', 'animation'] }), index: sInt('Its number, from 0.', 0, 65535),
+      frame: S_FRAME, entry: sInt('The animation entry, from 0.', 0, 1023), bank: S_BANK }),
     bare: true,
     run(input, { p, host }) {
       const cur = host.selection(), kind = input.kind ?? cur.kind, index = input.index ?? (input.kind && input.kind !== cur.kind ? 0 : cur.index);
       apiItem(p, kind, index);
       const next = { kind, index };
-      const s = kind === 'sprite' ? p.sprites[index] : kind === 'animation' ? p.sprites[p.anims[index].sprite] : null;
       if (input.frame !== undefined) {
-        if (kind !== 'sprite') throw new Error('frame goes with kind "sprite".');
-        if (input.frame >= s.frames.length) throw new Error(`Sprite ${index} has frames 0 to ${s.frames.length - 1}.`);
+        if (kind !== 'image') throw new Error('frame goes with kind "image".');
+        if (input.frame >= p.images[index].frames.length) throw new Error(`Image ${index} has frames 0 to ${p.images[index].frames.length - 1}.`);
         next.frame = input.frame;
-      }
-      if (input.tile !== undefined) {
-        if (kind !== 'tileSet') throw new Error('tile goes with kind "tileSet".');
-        if (input.tile >= p.tilesets[index].tiles.length) throw new Error(`Tile set ${index} has tiles 0 to ${p.tilesets[index].tiles.length - 1}.`);
-        next.tile = input.tile;
       }
       if (input.entry !== undefined) {
         if (kind !== 'animation') throw new Error('entry goes with kind "animation".');
@@ -498,14 +482,14 @@ export const API_TOOLS = [
       return { bank: n };
     } },
   { name: 'deleteBank', title: 'Delete a palette bank', readOnly: false, destructive: true,
-    description: 'Deletes a palette bank. INDEXED8 tile sets and sprites that used it use the first bank instead; the banks after it move down one number, together with the assets that use them.',
+    description: 'Deletes a palette bank. INDEXED8 images that used it use the first bank instead; the banks after it move down one number, together with the assets that use them.',
     inputSchema: sObj({ bank: S_BANK }, ['bank']),
     run(input, { p }) {
       const n = input.bank;
       apiBank(p, n);
-      const users = [...p.tilesets, ...p.sprites].filter((a) => a.format === IDX && a.bank === n).length;
+      const users = p.images.filter((a) => a.format === IDX && a.bank === n).length;
       p.banks.splice(n - p.palFirst, 1);
-      for (const a of [...p.tilesets, ...p.sprites]) { if (a.bank === n) a.bank = p.palFirst; else if (a.bank > n && a.bank < p.palFirst + p.banks.length + 1) a.bank--; }
+      for (const a of p.images) { if (a.bank === n) a.bank = p.palFirst; else if (a.bank > n && a.bank < p.palFirst + p.banks.length + 1) a.bank--; }
       return { deleted: n, movedAssets: users, banks: p.banks.length };
     } },
   { name: 'setFirstBank', title: 'Number the banks from another first bank', readOnly: false, idempotent: true,
@@ -515,129 +499,114 @@ export const API_TOOLS = [
       if (!p.banks.length) throw new Error('The graphics file has no palette.');
       if (input.first + p.banks.length > 16) throw new Error(`With ${p.banks.length} banks the first can be 0 to ${16 - p.banks.length}.`);
       const delta = input.first - p.palFirst;
-      for (const a of [...p.tilesets, ...p.sprites]) if (a.bank >= p.palFirst && a.bank < p.palFirst + p.banks.length) a.bank += delta;
+      for (const a of p.images) if (a.bank >= p.palFirst && a.bank < p.palFirst + p.banks.length) a.bank += delta;
       p.palFirst = input.first;
       host.select({ bank: host.selection().bank + delta });
       return { firstBank: p.palFirst, lastBank: p.palFirst + p.banks.length - 1 };
     } },
 
-  // ---- sprites
-  { name: 'addSprite', title: 'Add a sprite', readOnly: false,
-    description: 'Adds a sprite at the end of the list, with transparent frames, and selects it. Width and height are 1 to 256 pixels. An INDEXED8 sprite draws with a palette bank (the selected one if left out; a graphics file without a palette gets the default bank 0). Returns its number.',
-    inputSchema: sObj({ name: { ...S_NAME, description: 'Its name, 16 bytes of UTF-8 at most; "sprite" (numbered if taken) if left out.' },
+  // ---- images
+  { name: 'addImage', title: 'Add an image', readOnly: false,
+    description: 'Adds an image at the end of the list, with transparent frames, and selects it. An image is frames of width x height pixels (1 to 256 each way) that a game uses as a sprite or, when it is 8 x 8 or 16 x 16, as tiles (frame n is tile n, and tile 0 is the empty tile a tile map never draws). An INDEXED8 image draws with a palette bank (the selected one if left out; a graphics file without a palette gets the default bank 0). Returns its number.',
+    inputSchema: sObj({ name: { ...S_NAME, description: 'Its name, 16 bytes of UTF-8 at most; "image" (numbered if taken) if left out.' },
       width: sInt('Width in pixels, 1 to 256.', 1, 256, 16), height: sInt('Height in pixels, 1 to 256.', 1, 256, 16),
       format: { ...S_FORMAT, default: 'INDEXED8' }, bank: S_BANK, frames: sInt('How many frames, 1 to 65535.', 1, MAX_FRAMES, 1),
-      originX: sInt('The origin (hot spot) from the left edge, in pixels; may lie outside the picture.', -32768, 32767, 0),
+      originX: sInt('The origin (hot spot) from the left edge, in pixels, where a game places it as a sprite; may lie outside the picture.', -32768, 32767, 0),
       originY: sInt('The origin from the top edge, in pixels.', -32768, 32767, 0) }),
     run(input, { p, host }) {
       const format = formatNumber(input.format);
       const bank = format === IDX ? apiNewBank(p, { host }, input.bank) : 0;
-      if (format !== IDX && input.bank !== undefined) throw new Error('bank is for INDEXED8 sprites only.');
-      const s = newSprite(apiName(input.name, p.sprites, 'sprite'), { w: input.width, h: input.height, format, bank, frames: input.frames, ox: input.originX, oy: input.originY });
-      p.sprites.push(s);
-      host.select({ kind: 'sprite', index: p.sprites.length - 1, frame: 0, ...(format === IDX && { bank }) });
-      return { index: p.sprites.length - 1, name: s.name };
+      if (format !== IDX && input.bank !== undefined) throw new Error('bank is for INDEXED8 images only.');
+      const s = newImage(apiName(input.name, p.images, 'image'), { w: input.width, h: input.height, format, bank, frames: input.frames, ox: input.originX, oy: input.originY });
+      p.images.push(s);
+      host.select({ kind: 'image', index: p.images.length - 1, frame: 0, ...(format === IDX && { bank }) });
+      return { index: p.images.length - 1, name: s.name };
     } },
-  ...listTools('sprite', 'Sprite', S_SPRITE),
-  { name: 'setSprite', title: 'Change a sprite\'s size, origin, format or bank', readOnly: false, destructive: true,
-    description: 'Changes any of a sprite\'s properties. width and height (1-256 pixels) crop or pad every frame at the right and bottom with transparent pixels. originX and originY place the origin (hot spot). format converts every frame (to INDEXED8 by the nearest colours of the bank, optionally dithered). bank gives an INDEXED8 sprite another bank: its pixels keep their colour numbers (so its colours change), or with remap true are matched to the new bank\'s nearest colours.',
-    inputSchema: sObj({ sprite: S_SPRITE, width: sInt('Width in pixels, 1 to 256.', 1, 256), height: sInt('Height in pixels, 1 to 256.', 1, 256),
+  ...listTools('image', 'Image', S_IMAGE),
+  { name: 'setImage', title: 'Change an image\'s size, frames, origin, format or bank', readOnly: false, destructive: true,
+    description: 'Changes any of an image\'s properties. width and height (1-256 pixels) crop or pad every frame at the right and bottom with transparent pixels. frames (1-65535) adds transparent frames at the end or removes frames from the end. tileSize (8 or 16, for an image of 8 x 8 or 16 x 16 tiles) re-cuts the tiles instead: 16 joins the frames after frame 0 four by four (1-4 become frame 1: top left, top right, bottom left, bottom right), 8 cuts each into four. originX and originY place the origin (hot spot). format converts every frame (to INDEXED8 by the nearest colours of the bank, optionally dithered). bank gives an INDEXED8 image another bank: its pixels keep their colour numbers (so its colours change), or with remap true are matched to the new bank\'s nearest colours. Animations follow the frames; entries of frames that are gone are dropped.',
+    inputSchema: sObj({ image: S_IMAGE, width: sInt('Width in pixels, 1 to 256.', 1, 256), height: sInt('Height in pixels, 1 to 256.', 1, 256),
+      frames: sInt('How many frames, 1 to 65535.', 1, MAX_FRAMES), tileSize: sInt('Re-cut 8 x 8 or 16 x 16 tiles to 8 or 16 pixels a side.', 8, 16),
       originX: sInt('The origin from the left edge, in pixels.', -32768, 32767), originY: sInt('The origin from the top edge, in pixels.', -32768, 32767),
-      format: S_FORMAT, bank: S_BANK, remap: sBool('With bank: match the pixels to the new bank\'s colours instead of keeping their numbers.', false), dither: S_DITHER }, ['sprite']),
+      format: S_FORMAT, bank: S_BANK, remap: sBool('With bank: match the pixels to the new bank\'s colours instead of keeping their numbers.', false), dither: S_DITHER }, ['image']),
     run(input, { p, host }) {
-      const s = apiItem(p, 'sprite', input.sprite);
+      const s = apiItem(p, 'image', input.image);
+      if (input.tileSize !== undefined) {
+        if (input.tileSize !== 8 && input.tileSize !== 16) throw new Error('tileSize must be 8 or 16.');
+        if (input.width !== undefined || input.height !== undefined) throw new Error('tileSize re-cuts the tiles; give it without width and height.');
+      }
       setFormatAndBank(p, s, input, host);
+      if (input.tileSize !== undefined && input.tileSize !== tileSizeOf(s)) {
+        const from = tileSizeOf(s);
+        retileImage(s, input.tileSize);
+        const map = retileMap(from, input.tileSize);
+        remapFrames(p, input.image, (k) => { const n = map(k); return n < s.frames.length ? n : -1; });
+      }
       if (input.width !== undefined || input.height !== undefined) {
         const nw = input.width ?? s.w, nh = input.height ?? s.h;
         s.frames = s.frames.map((f) => resizeBuffer(f, s.w, s.h, nw, nh, TRANSPARENT[s.format]));
         s.w = nw; s.h = nh;
       }
+      if (input.frames !== undefined && input.frames !== s.frames.length) {
+        const n = input.frames;
+        s.frames = n < s.frames.length ? s.frames.slice(0, n) : s.frames.concat(Array.from({ length: n - s.frames.length }, () => new Uint32Array(s.w * s.h).fill(TRANSPARENT[s.format])));
+        remapFrames(p, input.image, (k) => (k < n ? k : -1));
+      }
       if (input.originX !== undefined) s.ox = input.originX;
       if (input.originY !== undefined) s.oy = input.originY;
-      return graphicsSummary(p).sprites[input.sprite];
+      return graphicsSummary(p).images[input.image];
     } },
-  { name: 'addFrame', title: 'Add a frame to a sprite', readOnly: false,
-    description: 'Inserts a frame into a sprite: transparent, or a copy of one of its frames. Animations keep showing the same pictures (their frame numbers after the new one go up by one). Returns the new frame\'s number.',
-    inputSchema: sObj({ sprite: S_SPRITE, at: sInt('Where it goes, from 0; at the end if left out.', 0, 65534), copyOf: { ...S_FRAME, description: 'A frame to copy; transparent if left out.' } }, ['sprite']),
+  { name: 'addFrame', title: 'Add a frame to an image', readOnly: false,
+    description: 'Inserts a frame into an image: transparent, or a copy of one of its frames. Animations keep showing the same pictures (their frame numbers after the new one go up by one). Returns the new frame\'s number.',
+    inputSchema: sObj({ image: S_IMAGE, at: sInt('Where it goes, from 0; at the end if left out.', 0, 65534), copyOf: { ...S_FRAME, description: 'A frame to copy; transparent if left out.' } }, ['image']),
     run(input, { p, host }) {
-      const s = apiItem(p, 'sprite', input.sprite), n = s.frames.length;
-      if (n >= MAX_FRAMES) throw new Error('A sprite has 65535 frames at most.');
+      const s = apiItem(p, 'image', input.image), n = s.frames.length;
+      if (n >= MAX_FRAMES) throw new Error('An image has 65535 frames at most.');
       const at = input.at ?? n;
       if (at > n) throw new Error(`at must be 0 to ${n}.`);
-      if (input.copyOf !== undefined && input.copyOf >= n) throw new Error(`Sprite ${input.sprite} has frames 0 to ${n - 1}; there is no frame ${input.copyOf}.`);
+      if (input.copyOf !== undefined && input.copyOf >= n) throw new Error(`Image ${input.image} has frames 0 to ${n - 1}; there is no frame ${input.copyOf}.`);
       const f = input.copyOf !== undefined ? s.frames[input.copyOf].slice() : new Uint32Array(s.w * s.h).fill(TRANSPARENT[s.format]);
       s.frames = [...s.frames.slice(0, at), f, ...s.frames.slice(at)];
-      for (const a of p.anims) if (a.sprite === input.sprite) for (const e of a.entries) if (e.frame >= at && at < n) e.frame++;
-      host.select({ kind: 'sprite', index: input.sprite, frame: at });
+      remapFrames(p, input.image, insertMap(at));
+      host.select({ kind: 'image', index: input.image, frame: at });
       return { frame: at, frames: s.frames.length };
     } },
-  { name: 'deleteFrame', title: 'Delete a frame of a sprite', readOnly: false, destructive: true,
-    description: 'Deletes a frame; a sprite keeps at least one. Animation entries that showed it are dropped, and the others keep showing the same pictures.',
-    inputSchema: sObj({ sprite: S_SPRITE, frame: S_FRAME }, ['sprite', 'frame']),
+  { name: 'deleteFrame', title: 'Delete a frame of an image', readOnly: false, destructive: true,
+    description: 'Deletes a frame; an image keeps at least one. Animation entries that showed it are dropped, and the others keep showing the same pictures.',
+    inputSchema: sObj({ image: S_IMAGE, frame: S_FRAME }, ['image', 'frame']),
     run(input, { p }) {
-      const s = apiItem(p, 'sprite', input.sprite);
+      const s = apiItem(p, 'image', input.image);
       apiTarget(p, input);
-      if (s.frames.length < 2) throw new Error('A sprite keeps at least one frame.');
+      if (s.frames.length < 2) throw new Error('An image keeps at least one frame.');
       const order = s.frames.map((_, k) => k).filter((k) => k !== input.frame);
-      s.frames = applyOrder(s.frames, order); remapFrames(p, input.sprite, order);
+      s.frames = applyOrder(s.frames, order); remapFrames(p, input.image, order);
       return { frames: s.frames.length };
     } },
-  { name: 'moveFrame', title: 'Move a frame of a sprite', readOnly: false,
-    description: 'Moves a frame to another place in the sprite; animations keep showing the same pictures.',
-    inputSchema: sObj({ sprite: S_SPRITE, frame: S_FRAME, to: sInt('The number it gets, from 0.', 0, 65534) }, ['sprite', 'frame', 'to']),
+  { name: 'moveFrame', title: 'Move a frame of an image', readOnly: false,
+    description: 'Moves a frame to another place in the image; animations keep showing the same pictures.',
+    inputSchema: sObj({ image: S_IMAGE, frame: S_FRAME, to: sInt('The number it gets, from 0.', 0, 65534) }, ['image', 'frame', 'to']),
     run(input, { p, host }) {
-      const s = apiItem(p, 'sprite', input.sprite);
-      apiTarget(p, { sprite: input.sprite, frame: input.frame });
+      const s = apiItem(p, 'image', input.image);
+      apiTarget(p, { image: input.image, frame: input.frame });
       if (input.to >= s.frames.length) throw new Error(`to must be 0 to ${s.frames.length - 1}.`);
       const order = moveOrder(s.frames.length, input.frame, input.to);
-      s.frames = applyOrder(s.frames, order); remapFrames(p, input.sprite, order);
-      host.select({ kind: 'sprite', index: input.sprite, frame: input.to });
+      s.frames = applyOrder(s.frames, order); remapFrames(p, input.image, order);
+      host.select({ kind: 'image', index: input.image, frame: input.to });
       return { frame: input.to };
     } },
-
-  // ---- tile sets
-  { name: 'addTileSet', title: 'Add a tile set', readOnly: false,
-    description: 'Adds a tile set of transparent tiles at the end of the list and selects it. Tiles are 8 x 8 or 16 x 16 pixels; tile 0 is included in the count and never drawn by the console. An INDEXED8 tile set draws with a palette bank (the selected one if left out). Returns its number.',
-    inputSchema: sObj({ name: { ...S_NAME, description: 'Its name; "tiles" (numbered if taken) if left out.' }, tileSize: sInt('8 or 16 pixels a side.', 8, 16, 8),
-      tiles: sInt('How many tiles, tile 0 included, 1 to 65536.', 1, MAX_TILES, 16), format: { ...S_FORMAT, default: 'INDEXED8' }, bank: S_BANK }),
-    run(input, { p, host }) {
-      if (input.tileSize !== 8 && input.tileSize !== 16) throw new Error('tileSize must be 8 or 16.');
-      const format = formatNumber(input.format);
-      if (format !== IDX && input.bank !== undefined) throw new Error('bank is for INDEXED8 tile sets only.');
-      const bank = format === IDX ? apiNewBank(p, { host }, input.bank) : 0;
-      const t = newTileSet(apiName(input.name, p.tilesets, 'tiles'), { format, size: input.tileSize, bank, count: input.tiles });
-      p.tilesets.push(t);
-      host.select({ kind: 'tileSet', index: p.tilesets.length - 1, tile: Math.min(1, input.tiles - 1), ...(format === IDX && { bank }) });
-      return { index: p.tilesets.length - 1, name: t.name };
-    } },
-  ...listTools('tileSet', 'TileSet', S_TILESET),
-  { name: 'setTileSet', title: 'Change a tile set\'s tile size, count, format or bank', readOnly: false, destructive: true,
-    description: 'Changes any of a tile set\'s properties. tiles (1-65536, tile 0 included) adds transparent tiles at the end or removes tiles from the end. tileSize 16 joins the tiles after tile 0 four by four (1-4 become tile 1: top left, top right, bottom left, bottom right); tileSize 8 cuts each into four. format converts every tile (to INDEXED8 by the nearest colours of the bank, optionally dithered). bank gives an INDEXED8 tile set another bank: pixels keep their colour numbers, or with remap true are matched to its nearest colours.',
-    inputSchema: sObj({ tileSet: S_TILESET, tileSize: sInt('8 or 16 pixels a side.', 8, 16), tiles: sInt('How many tiles, tile 0 included, 1 to 65536.', 1, MAX_TILES),
-      format: S_FORMAT, bank: S_BANK, remap: sBool('With bank: match the pixels to the new bank\'s colours instead of keeping their numbers.', false), dither: S_DITHER }, ['tileSet']),
-    run(input, { p, host }) {
-      const t = apiItem(p, 'tileSet', input.tileSet);
-      if (input.tileSize !== undefined && input.tileSize !== 8 && input.tileSize !== 16) throw new Error('tileSize must be 8 or 16.');
-      setFormatAndBank(p, t, input, host);
-      if (input.tileSize !== undefined) retileSet(t, input.tileSize);
-      if (input.tiles !== undefined && input.tiles !== t.tiles.length) {
-        const n = input.tiles;
-        t.tiles = n < t.tiles.length ? t.tiles.slice(0, n) : t.tiles.concat(Array.from({ length: n - t.tiles.length }, () => new Uint32Array(t.size * t.size).fill(TRANSPARENT[t.format])));
-      }
-      return graphicsSummary(p).tileSets[input.tileSet];
-    } },
-  { name: 'dedupeTiles', title: 'Leave out repeated tiles', readOnly: false, idempotent: true,
-    description: 'Leaves out every tile that equals an earlier one; the tiles after them move down, so tile numbers change. Returns how many were left out and map, the new number of each old tile.',
-    inputSchema: sObj({ tileSet: S_TILESET }, ['tileSet']),
+  { name: 'dedupeFrames', title: 'Leave out repeated frames', readOnly: false, idempotent: true,
+    description: 'Leaves out every frame that equals an earlier one (frame 0, the empty tile when used as tiles, is kept as it is); the frames after them move down, so frame numbers change (animations follow; a tile map made with the old numbers needs the new ones). Returns how many were left out and map, the new number of each old frame.',
+    inputSchema: sObj({ image: S_IMAGE }, ['image']),
     run(input, { p }) {
-      const t = apiItem(p, 'tileSet', input.tileSet), d = dedupeTiles(t.tiles), removed = t.tiles.length - d.tiles.length;
-      t.tiles = d.tiles;
-      return { removed, tiles: t.tiles.length, map: Array.from(d.map) };
+      const s = apiItem(p, 'image', input.image), d = dedupeFrames(s.frames), removed = s.frames.length - d.frames.length;
+      s.frames = d.frames;
+      remapFrames(p, input.image, (k) => d.map[k]);
+      return { removed, frames: s.frames.length, map: Array.from(d.map) };
     } },
 
   // ---- pixels
   { name: 'getPixels', title: 'Read pixels', readOnly: true,
-    description: `Returns the pixels of a sprite frame or a tile, or a rectangle of it, as rows top to bottom, each row left to right. ${T_PIXELS} x and y count from the top left, in pixels.`,
+    description: `Returns the pixels of a frame of an image, or a rectangle of it, as rows top to bottom, each row left to right. ${T_PIXELS} x and y count from the top left, in pixels.`,
     inputSchema: sObj({ target: S_TARGET, x: sInt('Left edge of the rectangle, in pixels.', 0, 255, 0), y: sInt('Top edge, in pixels.', 0, 255, 0),
       width: sInt('Width in pixels; to the right edge if left out.', 1, 256), height: sInt('Height in pixels; to the bottom if left out.', 1, 256) }, ['target']),
     run(input, { p }) {
@@ -648,11 +617,11 @@ export const API_TOOLS = [
       return { width: w, height: h, format: FORMAT_NAMES[t.format], bank: t.format === IDX ? t.asset.bank : null, rows };
     } },
   { name: 'setPixels', title: 'Write pixels', readOnly: false, idempotent: true,
-    description: `Writes rows of pixels into a sprite frame or a tile, from x, y (top left, in pixels) on: rows top to bottom, each row left to right; null leaves a pixel as it is. ${T_PIXELS} An INDEXED8 picture also takes "#rrggbb", matched to the nearest colour of its bank. Rows must fit inside the picture.`,
+    description: `Writes rows of pixels into a frame of an image, from x, y (top left, in pixels) on: rows top to bottom, each row left to right; null leaves a pixel as it is. ${T_PIXELS} An INDEXED8 picture also takes "#rrggbb", matched to the nearest colour of its bank. Rows must fit inside the picture.`,
     inputSchema: sObj({ target: S_TARGET, x: sInt('Left edge, in pixels.', 0, 255, 0), y: sInt('Top edge, in pixels.', 0, 255, 0),
       rows: { type: 'array', minItems: 1, maxItems: 256, description: 'The rows of pixels.', items: { type: 'array', maxItems: 256, items: { ...S_COLOUR, type: ['integer', 'string', 'null'] } } } }, ['target', 'rows']),
     run(input, { p }) {
-      const t = apiTarget(p, input.target, { write: true }), buf = t.list[t.k].slice();
+      const t = apiTarget(p, input.target), buf = t.list[t.k].slice();
       let n = 0;
       input.rows.forEach((row, j) => {
         if (input.y + j >= t.h || input.x + row.length > t.w) throw new Error(`rows[${j}] runs outside the ${t.w} x ${t.h} picture of ${t.label}.`);
@@ -662,14 +631,14 @@ export const API_TOOLS = [
       return { pixels: n };
     } },
   { name: 'draw', title: 'Draw shapes', readOnly: false,
-    description: 'Draws on a sprite frame or a tile with the editor\'s drawing tools, in order: pixel (x, y), line (x, y to x2, y2), rect and fillRect (corners x, y and x2, y2, both included), ellipse and fillEllipse (inside the box x, y to x2, y2), floodFill (from x, y, the touching pixels of the same colour). Coordinates are pixels from the top left of the picture (the tile for a tile set); what falls outside is left out. Each op has its own colour. Returns how many pixels were set.',
+    description: 'Draws on a frame of an image with the editor\'s drawing tools, in order: pixel (x, y), line (x, y to x2, y2), rect and fillRect (corners x, y and x2, y2, both included), ellipse and fillEllipse (inside the box x, y to x2, y2), floodFill (from x, y, the touching pixels of the same colour). Coordinates are pixels from the top left of the frame; what falls outside is left out. Each op has its own colour. Returns how many pixels were set.',
     inputSchema: sObj({ target: S_TARGET, ops: { type: 'array', minItems: 1, maxItems: 10000, description: 'The shapes, drawn in order.',
       items: sObj({ op: sStr('The shape.', { enum: ['pixel', 'line', 'rect', 'fillRect', 'ellipse', 'fillEllipse', 'floodFill'] }),
         x: sInt('x in pixels.', -32768, 32767), y: sInt('y in pixels.', -32768, 32767),
         x2: sInt('The other x, in pixels (line, rect, ellipse).', -32768, 32767), y2: sInt('The other y, in pixels (line, rect, ellipse).', -32768, 32767),
         colour: S_COLOUR }, ['op', 'x', 'y', 'colour']) } }, ['target', 'ops']),
     run(input, { p }) {
-      const t = apiTarget(p, input.target, { write: true }), buf = t.list[t.k].slice();
+      const t = apiTarget(p, input.target), buf = t.list[t.k].slice();
       let n = 0;
       input.ops.forEach((o, i) => {
         const v = pixelValue(t.format, t.bank, o.colour, `ops[${i}].colour`), two = !['pixel', 'floodFill'].includes(o.op);
@@ -683,58 +652,63 @@ export const API_TOOLS = [
       t.list[t.k] = buf;
       return { pixels: n };
     } },
-  { name: 'flip', title: 'Flip a frame or tile', readOnly: false,
-    description: 'Mirrors a sprite frame or a tile: horizontal swaps left and right, vertical swaps top and bottom.',
+  { name: 'flip', title: 'Flip a frame', readOnly: false,
+    description: 'Mirrors a frame of an image: horizontal swaps left and right, vertical swaps top and bottom.',
     inputSchema: sObj({ target: S_TARGET, direction: sStr('Which way.', { enum: ['horizontal', 'vertical'] }) }, ['target', 'direction']),
     run(input, { p }) {
-      const t = apiTarget(p, input.target, { write: true });
+      const t = apiTarget(p, input.target);
       t.list[t.k] = (input.direction === 'horizontal' ? flipH : flipV)(t.list[t.k], t.w, t.h);
       return { done: true };
     } },
-  { name: 'rotate', title: 'Turn a frame or tile', readOnly: false,
-    description: 'Turns a square sprite frame or a tile clockwise by quarter turns (1 = 90 degrees, 2 = 180, 3 = 270).',
+  { name: 'rotate', title: 'Turn a frame', readOnly: false,
+    description: 'Turns a frame of a square image clockwise by quarter turns (1 = 90 degrees, 2 = 180, 3 = 270).',
     inputSchema: sObj({ target: S_TARGET, turns: sInt('Quarter turns clockwise, 1 to 3.', 1, 3, 1) }, ['target']),
     run(input, { p }) {
-      const t = apiTarget(p, input.target, { write: true });
+      const t = apiTarget(p, input.target);
       if (t.w !== t.h) throw new Error(`${t.label} is ${t.w} x ${t.h}; only a square picture turns in place.`);
       let b = t.list[t.k];
       for (let i = 0; i < input.turns; i++) b = rotate90(b, t.w, t.h);
       t.list[t.k] = b;
       return { done: true };
     } },
-  { name: 'shift', title: 'Shift a frame or tile', readOnly: false,
-    description: 'Shifts a sprite frame or a tile by dx pixels right (negative: left) and dy pixels down (negative: up); what leaves one edge comes back at the other.',
+  { name: 'shift', title: 'Shift a frame', readOnly: false,
+    description: 'Shifts a frame of an image by dx pixels right (negative: left) and dy pixels down (negative: up); what leaves one edge comes back at the other.',
     inputSchema: sObj({ target: S_TARGET, dx: sInt('Pixels to the right; negative to the left.', -256, 256, 0), dy: sInt('Pixels down; negative up.', -256, 256, 0) }, ['target']),
     run(input, { p }) {
-      const t = apiTarget(p, input.target, { write: true });
+      const t = apiTarget(p, input.target);
       t.list[t.k] = shiftWrap(t.list[t.k], t.w, t.h, input.dx, input.dy);
       return { done: true };
     } },
 
   // ---- animations
   { name: 'addAnimation', title: 'Add an animation', readOnly: false,
-    description: 'Adds an animation of a sprite and selects it: entries, each a frame shown for a number of ticks (1/60 s), played in order; every frame for 8 ticks if entries are left out. loop plays it again from the start; pingPong plays it back and forth; with neither it stops on its last entry. Returns its number.',
-    inputSchema: sObj({ name: { ...S_NAME, description: 'Its name; "anim" (numbered if taken) if left out.' }, sprite: S_SPRITE, entries: S_ENTRIES,
-      loop: sBool('Play again from the start.', true), pingPong: sBool('Play back and forth.', false) }, ['sprite']),
+    description: 'Adds an animation of an image and selects it: entries each show a frame for a number of ticks (1/60 s), played in order. A game plays it on a sprite, and with tile (1 on) also as a tile animation: wherever a tile map places that tile, it shows the entries\' frames in turn, as water or a torch does. Without entries it plays every frame for 8 ticks, or with tile that frame and the next ones, up to 4. loop plays it again from the start; pingPong plays it back and forth; with neither it stops on its last entry. Returns its number.',
+    inputSchema: sObj({ name: { ...S_NAME, description: 'Its name; "anim" (numbered if taken) if left out.' }, image: S_IMAGE,
+      tile: { ...S_TILE, default: 0 }, entries: S_ENTRIES, loop: sBool('Play again from the start.', true), pingPong: sBool('Play back and forth.', false) }, ['image']),
     run(input, { p, host }) {
-      const s = apiItem(p, 'sprite', input.sprite);
-      const entries = input.entries ? checkEntries(p, input.sprite, input.entries) : s.frames.slice(0, MAX_ENTRIES).map((_, f) => ({ frame: f, ticks: 8 }));
-      const a = newAnim(apiName(input.name, p.anims, 'anim'), input.sprite, entries, (input.loop ? ANIM_LOOP : 0) | (input.pingPong ? ANIM_PINGPONG : 0));
+      const s = apiItem(p, 'image', input.image), tile = checkTile(p, input.image, input.tile);
+      const flags = (input.loop ? ANIM_LOOP : 0) | (input.pingPong ? ANIM_PINGPONG : 0);
+      const entries = input.entries ? checkEntries(p, input.image, input.entries)
+        : tile ? Array.from({ length: Math.min(4, s.frames.length - tile) }, (_, k) => ({ frame: tile + k, ticks: 8 }))
+          : s.frames.slice(0, MAX_ENTRIES).map((_, f) => ({ frame: f, ticks: 8 }));
+      const a = newAnim(apiName(input.name, p.anims, 'anim'), input.image, entries, flags, tile);
       p.anims.push(a);
       host.select({ kind: 'animation', index: p.anims.length - 1, entry: 0 });
       return { index: p.anims.length - 1, name: a.name, ticks: animTicks(a) };
     } },
   { name: 'setAnimation', title: 'Change an animation', readOnly: false, idempotent: true,
-    description: 'Changes an animation\'s sprite, entries (frame and ticks of 1/60 s each), loop or pingPong. Given another sprite without entries, entries beyond its last frame show its last frame.',
-    inputSchema: sObj({ animation: S_ANIM, sprite: S_SPRITE, entries: S_ENTRIES, loop: sBool('Play again from the start.'), pingPong: sBool('Play back and forth.') }, ['animation']),
+    description: 'Changes an animation\'s image, tile (the one it animates when the image is used as tiles; 0 for none), entries (frame and ticks of 1/60 s each), loop or pingPong. Given another image without entries, entries beyond its last frame show its last frame.',
+    inputSchema: sObj({ animation: S_ANIM, image: S_IMAGE, tile: S_TILE, entries: S_ENTRIES, loop: sBool('Play again from the start.'), pingPong: sBool('Play back and forth.') }, ['animation']),
     run(input, { p }) {
       const a = apiItem(p, 'animation', input.animation);
-      if (input.sprite !== undefined) {
-        const s = apiItem(p, 'sprite', input.sprite);
-        a.sprite = input.sprite;
+      if (input.image !== undefined) {
+        const s = apiItem(p, 'image', input.image);
+        a.image = input.image;
         if (!input.entries) for (const e of a.entries) e.frame = Math.min(e.frame, s.frames.length - 1);
+        if (input.tile === undefined) a.tile = Math.min(a.tile, s.frames.length - 1);
       }
-      if (input.entries) a.entries = checkEntries(p, a.sprite, input.entries);
+      if (input.entries) a.entries = checkEntries(p, a.image, input.entries);
+      if (input.tile !== undefined) a.tile = checkTile(p, a.image, input.tile);
       if (input.loop !== undefined) a.flags = input.loop ? a.flags | ANIM_LOOP : a.flags & ~ANIM_LOOP;
       if (input.pingPong !== undefined) a.flags = input.pingPong ? a.flags | ANIM_PINGPONG : a.flags & ~ANIM_PINGPONG;
       return graphicsSummary(p).animations[input.animation];
@@ -763,44 +737,43 @@ export const API_TOOLS = [
       const p = readRgfx(base64ToBytes(input.rgfx, 'rgfx'));
       host.replace(p);
       if (host.files) host.files.opened = null;
-      host.select({ kind: p.sprites.length ? 'sprite' : 'tileSet', index: 0, frame: 0, tile: 1, bank: p.palFirst });
+      host.select({ kind: 'image', index: 0, frame: 0, bank: p.palFirst });
       return graphicsSummary(p);
     } },
   { name: 'importPng', title: 'Import a PNG picture', readOnly: false,
-    description: 'Cuts a PNG picture into frames or tiles, left to right then top to bottom, as Import PNG does. into: "newSprite" (frames of frameWidth x frameHeight pixels, or the picture split across x down; a strip of square frames if left out), "newTileSet" (tiles of tileSize), "sprite" (frames at the sprite\'s own size, added or with replace instead of its frames) or "tileSet" (tiles added, or with replace instead of tiles 1 on). INDEXED8 colours are matched to a bank (colours "bank") or a new bank of the picture\'s own colours is made (colours "new", new assets only); a palette PNG whose palette is the bank\'s keeps its colour numbers. skipEmpty leaves out wholly transparent tiles, dedupe repeated ones. Returns what was made.',
+    description: 'Cuts a PNG picture into frames, left to right then top to bottom, as Import PNG does. into: "newImage" (frames of frameWidth x frameHeight pixels, or the picture split across x down; a strip of square frames if left out) or "image" (frames at the image\'s own size, added, or with replace instead of its frames). For tiles, cut 8 x 8 or 16 x 16 frames with emptyFirst, so tile 0 stays the empty tile. INDEXED8 colours are matched to a bank (colours "bank") or a new bank of the picture\'s own colours is made (colours "new", new images only); a palette PNG whose palette is the bank\'s keeps its colour numbers. skipEmpty leaves out wholly transparent frames, dedupe repeated ones. Returns what was made.',
     inputSchema: sObj({ png: sStr('The PNG file, base64 or a data URL; or give path.'), path: S_PATH('The .png file to read, instead of png.'), ...IMPORT_FIELDS }),
     run(input, { p, host }) {
       if ((input.png === undefined) === (input.path === undefined)) throw new Error(host.files ? 'Give either png (base64 or a data URL) or path (a .png file).' : 'input.png is required: the PNG file, base64 or a data URL.');
       const pic = decodePng(input.path !== undefined ? host.files.read(input.path, ['.png']).bytes : base64ToBytes(input.png, 'png'));
       if (input.path !== undefined && input.name === 'picture') input = { ...input, name: input.path.split(/[\\/]/).pop() };
-      const tiles = input.into === 'newTileSet' || input.into === 'tileSet', isNew = input.into.startsWith('new'), kind = tiles ? 'tileSet' : 'sprite';
-      const cur = host.selection();
+      const isNew = input.into === 'newImage', cur = host.selection();
       let index = null;
       if (!isNew) {
-        index = input.index ?? (cur.kind === kind ? cur.index : cur.kind === 'animation' && kind === 'sprite' && p.anims[cur.index] ? p.anims[cur.index].sprite : undefined);
-        if (index === undefined) throw new Error(`index is required: which ${KIND_WORDS[kind]} the picture goes into.`);
-      }
-      const a = isNew ? null : apiItem(p, kind, index);
-      for (const k of ['frameWidth', 'frameHeight', 'across', 'down']) if (input[k] !== undefined && input.into !== 'newSprite') throw new Error(`${k} is for into "newSprite"; ${isNew ? 'a tile set has tileSize' : 'an existing sprite is cut at its own size'}.`);
-      if (input.format !== undefined && !isNew && formatNumber(input.format) !== a.format) throw new Error(`${KIND_WORDS[kind]} ${index} is ${FORMAT_NAMES[a.format]}; the picture is converted to its format, so format must be left out.`);
-      if (tiles && input.tileSize !== 8 && input.tileSize !== 16) throw new Error('tileSize must be 8 or 16.');
+        index = input.index ?? (cur.kind === 'image' ? cur.index : cur.kind === 'animation' && p.anims[cur.index] ? p.anims[cur.index].image : undefined);
+        if (index === undefined) throw new Error('index is required: which image the picture goes into.');
+      } else if (input.index !== undefined) throw new Error('index goes with into "image".');
+      if (input.replace && isNew) throw new Error('replace goes with into "image".');
+      const a = isNew ? null : apiItem(p, 'image', index);
+      for (const k of ['frameWidth', 'frameHeight', 'across', 'down']) if (input[k] !== undefined && !isNew) throw new Error(`${k} is for into "newImage"; an existing image is cut at its own size.`);
+      if (input.format !== undefined && !isNew && formatNumber(input.format) !== a.format) throw new Error(`Image ${index} is ${FORMAT_NAMES[a.format]}; the picture is converted to its format, so format must be left out.`);
       const [gw, gh] = guessFrame(pic.width, pic.height);
       const fw = input.frameWidth ?? (input.across ? Math.ceil(pic.width / input.across) : gw), fh = input.frameHeight ?? (input.down ? Math.ceil(pic.height / input.down) : gh);
       if (fw > 256 || fh > 256) throw new Error(`Frames of ${fw} x ${fh} pixels are too big: 256 at most each way; give across and down, or frameWidth and frameHeight.`);
       const format = isNew ? formatNumber(input.format ?? 'INDEXED8') : a.format;
       const room = !p.banks.length || p.palFirst + p.banks.length < 16;
       const colours = input.colours ?? (format === IDX && isNew && room && (pic.palette || !p.banks.length) ? 'new' : 'bank');
-      if (input.bank !== undefined && (format !== IDX || colours !== 'bank' || !isNew)) throw new Error('bank is for a new INDEXED8 asset with colours "bank".');
+      if (input.bank !== undefined && (format !== IDX || colours !== 'bank' || !isNew)) throw new Error('bank is for a new INDEXED8 image with colours "bank".');
       const bank = isNew && format === IDX && colours === 'bank' && p.banks.length ? apiNewBank(p, { host }, input.bank) : isNew ? cur.bank : a.bank;
-      const r = importPicture(p, pic, { into: kind, index, replace: input.replace, frameWidth: fw, frameHeight: fh, tileSize: input.tileSize, format,
-        colours, bank, dither: input.dither, skipEmpty: input.skipEmpty, dedupe: input.dedupe, name: input.name });
-      host.select({ kind, index: r.index, frame: 0, tile: 1, ...(r.bank !== null && { bank: r.bank }) });
+      const r = importPicture(p, pic, { index, replace: input.replace, frameWidth: fw, frameHeight: fh, format,
+        colours, bank, dither: input.dither, skipEmpty: input.skipEmpty, dedupe: input.dedupe, emptyFirst: input.emptyFirst, name: input.name });
+      host.select({ kind: 'image', index: r.index, frame: 0, ...(r.bank !== null && { bank: r.bank }) });
       return { ...r, width: pic.width, height: pic.height };
     } },
   { name: 'exportPng', title: 'Export a PNG picture', readOnly: true, writesFiles: true,
-    description: 'Returns a PNG, as Export does: a sprite\'s frames side by side, or one frame; a tile set as a sheet of 16 tiles a row (tile 0 included), or one tile. An INDEXED8 asset gives a palette PNG of its bank (importing it again keeps the colour numbers); the others RGBA. Returns a data URL with the size in pixels.',
-    inputSchema: sObj({ sprite: S_SPRITE, frame: { ...S_FRAME, description: 'One frame; all of them if left out.' }, tileSet: S_TILESET, tile: { ...S_TILE, description: 'One tile; the whole sheet if left out.' },
-      scale: S_SCALE(1, 16), path: S_PATH('A .png file to write it to; it is then not returned.') }),
+    description: 'Returns a PNG, as Export does: an image\'s frames as a sheet, columns a row (16 by default, so 8 x 8 or 16 x 16 tiles make the usual tile sheet; frame 0 included), or one frame. An INDEXED8 image gives a palette PNG of its bank (importing it again keeps the colour numbers); the others RGBA. Returns a data URL with the size in pixels.',
+    inputSchema: sObj({ image: S_IMAGE, frame: { ...S_FRAME, description: 'One frame; all of them as a sheet if left out.' }, columns: sInt('Frames a row in the sheet, 1 to 65535.', 1, 65535, 16),
+      scale: S_SCALE(1, 16), path: S_PATH('A .png file to write it to; it is then not returned.') }, ['image']),
     run(input, { p, host }) {
       const pic = apiPicture(p, input), s = input.scale;
       checkArea(pic.w, pic.h, s);
@@ -809,23 +782,22 @@ export const API_TOOLS = [
       return { dataUrl: pngUrl(png), width: pic.w * s, height: pic.h * s, bytes: png.length };
     } },
   { name: 'exportBin', title: 'Export raw bytes', readOnly: true, writesFiles: true,
-    description: 'Returns the bytes a game copies to video memory, base64-encoded: a tile set\'s tiles as a TILE chunk holds them (for TileLayer.tiles_offset), a sprite\'s frames as a SPRT chunk holds them (frame n at n x width x height x bytes per pixel), or palettes: every bank, 256 colours of 4 bytes (ARGB, little endian) each.',
-    inputSchema: sObj({ kind: sStr('What to export.', { enum: ['tileSet', 'sprite', 'palettes'] }), index: sInt('The tile set or sprite.', 0, 65535), path: S_PATH('A .bin file to write them to; they are then not returned.') }, ['kind']),
+    description: 'Returns the bytes a game copies to video memory, base64-encoded: an image\'s frames as a PIXL chunk holds them (frame n at n x width x height x bytes per pixel; for Sprite.image_offset, or as tiles for TileLayer.tiles_offset), or palettes: every bank, 256 colours of 4 bytes (ARGB, little endian) each.',
+    inputSchema: sObj({ kind: sStr('What to export.', { enum: ['image', 'palettes'] }), index: sInt('The image.', 0, 65535), path: S_PATH('A .bin file to write them to; they are then not returned.') }, ['kind']),
     run(input, { p, host }) {
       let bytes;
       if (input.kind === 'palettes') { if (input.index !== undefined) throw new Error('palettes takes no index.'); bytes = paletteBytes(p); }
       else {
-        if (input.index === undefined) throw new Error(`index is required: which ${KIND_WORDS[input.kind]}.`);
-        const a = apiItem(p, input.kind, input.index);
-        bytes = input.kind === 'tileSet' ? tilesetBytes(a) : spriteBytes(a);
+        if (input.index === undefined) throw new Error('index is required: which image.');
+        bytes = imageBytes(apiItem(p, 'image', input.index));
       }
       if (input.path !== undefined) return host.files.write(input.path, bytes, '.bin');
       return { base64: bytesToBase64(bytes), bytes: bytes.length };
     } },
   { name: 'renderPng', title: 'Draw a picture to look at', readOnly: true,
-    description: 'Returns an RGBA PNG to look at, as the console draws it: a sprite frame (or all its frames side by side), a tile (or the whole tile set as a sheet of 16 tiles a row), or the frame an animation shows tick ticks (1/60 s) after it starts. Scaled up scale times; transparent pixels stay transparent, or show background ("#rrggbb"). Returns a data URL with the size in pixels. In the page, showPreview shows the same pictures in a window, to see them in a screenshot.',
-    inputSchema: sObj({ sprite: S_SPRITE, frame: S_FRAME, tileSet: S_TILESET, tile: S_TILE, animation: S_ANIM, tick: sInt('Animation: ticks of 1/60 s since it started.', 0, 2147483647, 0),
-      scale: S_SCALE(4, 32), background: sStr('A colour "#rrggbb" behind transparent pixels; none if left out.') }),
+    description: 'Returns an RGBA PNG to look at, as the console draws it: a frame of an image (or all its frames as a sheet, columns a row), or the frame an animation shows tick ticks (1/60 s) after it starts. Scaled up scale times; transparent pixels stay transparent, or show background ("#rrggbb"). Returns a data URL with the size in pixels. In the page, showPreview shows the same pictures in a window, to see them in a screenshot.',
+    inputSchema: sObj({ image: S_IMAGE, frame: S_FRAME, columns: sInt('Frames a row when all frames are shown, 1 to 65535.', 1, 65535, 16), animation: S_ANIM,
+      tick: sInt('Animation: ticks of 1/60 s since it started.', 0, 2147483647, 0), scale: S_SCALE(4, 32), background: sStr('A colour "#rrggbb" behind transparent pixels; none if left out.') }),
     run(input, { p }) {
       const pic = apiPicture(p, input), s = input.scale;
       checkArea(pic.w, pic.h, s);
@@ -855,7 +827,7 @@ export const API_TOOLS = [
       }
       const f = host.files.read(input.path, ['.rgfx']), p = readRgfx(f.bytes);
       host.replace(p);
-      host.select({ kind: p.sprites.length ? 'sprite' : 'tileSet', index: 0, frame: 0, tile: 1, bank: p.palFirst });
+      host.select({ kind: 'image', index: 0, frame: 0, bank: p.palFirst });
       host.files.opened = f.path;
       return { path: f.path, ...graphicsSummary(p) };
     } },
@@ -886,11 +858,11 @@ export const API_TOOLS = [
     description: 'Sets the editor\'s primary (left button) and secondary (right button) colours for the selected asset\'s format: colour numbers 0-255 for INDEXED8, "#rrggbb" or "#rrggbbaa" for RGB565 and ARGB8888, or "transparent".',
     inputSchema: sObj({ primary: S_COLOUR, secondary: S_COLOUR }) },
   { name: 'setView', title: 'Zoom and grids', readOnly: false, page: true, bare: true,
-    description: 'Sets the editor\'s zoom (screen pixels a picture pixel, 1 to 64; 0 fits the picture to the window), the pixel grid, the tile grid and onion skin (the previous frame shown faintly). Returns the zoom in use and the settings.',
-    inputSchema: sObj({ zoom: sInt('Screen pixels a picture pixel, 1 to 64; 0 to fit.', 0, 64), grid: sBool('The pixel grid.'), tileGrid: sBool('The tile grid.'), onion: sBool('Onion skin.') }) },
+    description: 'Sets the editor\'s zoom (screen pixels a picture pixel, 1 to 64; 0 fits the picture to the window), sheet (the image\'s frames all at once, 16 a row, as a tile sheet, instead of one frame), the pixel grid, the tile grid and onion skin (the previous frame shown faintly). Returns the zoom in use and the settings.',
+    inputSchema: sObj({ zoom: sInt('Screen pixels a picture pixel, 1 to 64; 0 to fit.', 0, 64), sheet: sBool('All frames as a sheet.'), grid: sBool('The pixel grid.'), tileGrid: sBool('The tile grid.'), onion: sBool('Onion skin.') }) },
   { name: 'showPreview', title: 'Show a picture in a window', readOnly: false, page: true, bare: true,
-    description: 'Shows a picture in a preview window over the editor, for an agent that sees the page only in screenshots (renderPng returns the picture as data, which such an agent cannot look at): a sprite frame, or all its frames side by side; a tile, or the whole tile set as a sheet; or an animation, playing at the console\'s speed. The window follows changes to the graphics file, can be dragged by its title and is closed with its x or close: true. Returns what it shows and its size in screen pixels.',
-    inputSchema: sObj({ sprite: S_SPRITE, frame: S_FRAME, tileSet: S_TILESET, tile: S_TILE, animation: S_ANIM,
+    description: 'Shows a picture in a preview window over the editor, for an agent that sees the page only in screenshots (renderPng returns the picture as data, which such an agent cannot look at): a frame of an image, or all its frames as a sheet; or an animation, playing at the console\'s speed. The window follows changes to the graphics file, can be dragged by its title and is closed with its x or close: true. Returns what it shows and its size in screen pixels.',
+    inputSchema: sObj({ image: S_IMAGE, frame: S_FRAME, columns: sInt('Frames a row when all frames are shown, 1 to 65535.', 1, 65535), animation: S_ANIM,
       scale: sInt('Each pixel drawn as scale x scale screen pixels, 1 to 32; 0 or left out fits the picture to about 480 x 360.', 0, 32, 0),
       close: sBool('Close the window instead.') }) },
   { name: 'captureView', title: 'A picture of the editor\'s canvas', readOnly: true, page: true,
@@ -906,19 +878,19 @@ export const API_TOOLS = [
     inputSchema: sObj({ id: sStr('The graphics file\'s id, from listFiles.', { maxLength: 32 }) }, ['id']) },
 ];
 
-// A format or bank change of a tile set or sprite (setSprite, setTileSet).
+// A format or bank change of an image (setImage).
 function setFormatAndBank(p, a, input, host) {
-  const what = a.tiles ? 'tile set' : 'sprite';
+  const what = 'image';
   if (input.format !== undefined && formatNumber(input.format) !== a.format) {
     const f = formatNumber(input.format);
     const bank = f === IDX ? apiNewBank(p, { host }, input.bank) : a.bank;
-    convertAsset(p, a, f, f === IDX ? bank : 0, { dither: input.dither });
+    convertImage(p, a, f, f === IDX ? bank : 0, { dither: input.dither });
     return;
   }
   if (input.bank === undefined || input.bank === a.bank) return;
   if (a.format !== IDX) throw new Error(`bank is for INDEXED8 only; this ${what} is ${FORMAT_NAMES[a.format]}.`);
   apiBank(p, input.bank);
-  if (input.remap) convertAsset(p, a, IDX, input.bank, { dither: input.dither });
+  if (input.remap) convertImage(p, a, IDX, input.bank, { dither: input.dither });
   else a.bank = input.bank;
 }
 
@@ -938,7 +910,7 @@ const plainJson = (v) => JSON.parse(JSON.stringify(v));
 export const toolInfo = (t) => ({ name: t.name, title: t.title, description: t.description, inputSchema: t.inputSchema, readOnly: t.readOnly });
 
 // The API over a host: { version, app, tools, call(name, input), change(fn), and one method a tool }.
-// host: graphics(), replace(p), selection(), select({ kind, index, frame, tile, entry, bank }), snapshot(),
+// host: graphics(), replace(p), selection(), select({ kind, index, frame, entry, bank }), snapshot(),
 // rollback(), changed(name), undo(), redo(), and optionally editorState() and files (the MCP server:
 // read(path, exts) -> { bytes, path }, write(path, bytes, ext) -> { path, bytes }, opened). pageRuns: what the page tools do, by name.
 export function makeApi(host, pageRuns = {}) {
@@ -965,13 +937,13 @@ export function makeApi(host, pageRuns = {}) {
 }
 
 // A copy of the graphics file for an undo step (the memory host): new lists and objects, the pixel arrays shared.
-const cloneGraphics = (p) => ({ ...p, banks: p.banks.slice(), tilesets: p.tilesets.map((t) => ({ ...t, tiles: t.tiles.slice() })),
-  sprites: p.sprites.map((s) => ({ ...s, frames: s.frames.slice() })), anims: p.anims.map((a) => ({ ...a, entries: a.entries.map((e) => ({ ...e })) })),
+const cloneGraphics = (p) => ({ ...p, banks: p.banks.slice(),
+  images: p.images.map((s) => ({ ...s, frames: s.frames.slice() })), anims: p.anims.map((a) => ({ ...a, entries: a.entries.map((e) => ({ ...e })) })),
   editor: { ...p.editor }, extra: p.extra.slice() });
 
 // A host with the graphics file in memory and its own undo steps: for Node scripts and the tests.
 export function memoryHost(graphics = newGraphics()) {
-  let p = graphics, sel = fixSelection(p, { kind: 'sprite', index: 0, frame: 0, tile: 1, entry: 0, bank: p.palFirst });
+  let p = graphics, sel = fixSelection(p, { kind: 'image', index: 0, frame: 0, entry: 0, bank: p.palFirst });
   const undos = [], redos = [];
   let kept = [];
   const step = () => ({ p: cloneGraphics(p), sel: { ...sel } });
@@ -980,7 +952,7 @@ export function memoryHost(graphics = newGraphics()) {
     graphics: () => p, replace: (q) => { p = q; }, selection: () => ({ ...sel }),
     select: (s) => {
       const fresh = (s.kind !== undefined && s.kind !== sel.kind) || (s.index !== undefined && s.index !== sel.index);
-      if (fresh) Object.assign(sel, { frame: 0, tile: 1, entry: 0 });
+      if (fresh) Object.assign(sel, { frame: 0, entry: 0 });
       Object.assign(sel, s); fixSelection(p, sel);
     },
     snapshot: () => { undos.push(step()); kept = redos.splice(0); }, rollback: () => { const u = undos.pop(); p = u.p; sel = u.sel; redos.push(...kept); },

@@ -1,9 +1,9 @@
 #!/usr/bin/env node
 // SPDX-License-Identifier: GPL-3.0-only
 // Convert a PNG into a Minoarc graphics file (.rgfx, the minoarc
-// repository's docs/graphics-format.md), as a tile set or as a sprite whose
-// frames are cut from a sprite sheet, with the same code the editor imports
-// pictures with (src/):
+// repository's docs/graphics-format.md): an image whose frames are cut from
+// the picture, as tiles or as a sprite's frames, with the same code the
+// editor imports pictures with (src/):
 //
 //     node converters/png2rgfx.js picture.png [-o out.rgfx] [--tile 8|16 | --sprite WxH]
 //          [--format indexed|rgb565|argb] [--bank N] [--dither] [--name TEXT]
@@ -11,12 +11,15 @@
 //          [--dedupe] [--skip-empty] [--auth TEXT] [--licn TEXT] [--desc TEXT]
 //
 // How it converts:
-//   - --tile 8 or 16 (the default, 8): a tile set. Tile 0 is left empty (it
-//     is never drawn), then the picture's tiles left to right, top to
-//     bottom; a part tile at the edge is filled with transparent pixels.
-//     --dedupe leaves out repeated tiles, --skip-empty wholly transparent ones.
-//   - --sprite WxH: a sprite of W x H frames cut from the picture in the
+//   - --tile 8 or 16 (the default, 8): an image of 8 x 8 or 16 x 16 tiles.
+//     Frame 0 is left empty (as tiles it is the empty tile a tile map never
+//     draws), then the picture's tiles left to right, top to bottom; a part
+//     tile at the edge is filled with transparent pixels.
+//   - --sprite WxH: an image of W x H frames cut from the picture in the
 //     same order; --frames N keeps the first N, --origin X,Y sets the hot spot.
+//   - Either way, --dedupe leaves out repeated frames and --skip-empty wholly
+//     transparent ones. A game decides how it uses the image: an 8 x 8 or
+//     16 x 16 image works as tiles and as a sprite alike.
 //   - --format indexed (the default): INDEXED8 on palette bank N (--bank,
 //     default 0). The bank is made from the picture's colours (a palette
 //     PNG's own palette first; more than 255 colours are reduced by median
@@ -24,7 +27,7 @@
 //     picture quantised to it (--dither: Floyd-Steinberg). rgb565 and argb
 //     store the colours directly; alpha below 128 is transparent, and
 //     RGB565 uses magenta (0xF81F) for it.
-//   - --into FILE.rgfx adds the asset to that file instead of making a new
+//   - --into FILE.rgfx adds the image to that file instead of making a new
 //     one (written to -o, or back to FILE).
 
 import fs from 'fs';
@@ -76,7 +79,7 @@ function main(argv) {
     try { p = S.readRgfx(fs.readFileSync(opt.into)); } catch (e) { die(`${opt.into}: ${e.message}`); }
   } else {
     p = S.newGraphics();
-    p.banks = []; p.tilesets = []; p.sprites = [];
+    p.banks = []; p.images = [];
     p.name = opt.name || path.basename(input, path.extname(input));
   }
   if (opt.into && opt.name) p.name = opt.name;
@@ -95,24 +98,17 @@ function main(argv) {
     }
   }
   const name = opt.asset || path.basename(input, path.extname(input));
-  let what;
-  if (opt.sprite) {
-    const [w, h] = opt.sprite;
-    const frames = S.pictureFrames(pic, w, h, format, bank, { dither: opt.dither, max: Math.min(opt.frames || 65535, 65535) });
-    const s = S.newSprite(name, { w, h, format, bank: format === S.VFMT_INDEXED8 ? opt.bank : 0 });
-    s.frames = frames;
-    if (opt.origin) [s.ox, s.oy] = opt.origin;
-    p.sprites.push(s);
-    what = `sprite "${S.fitName(name)}": ${frames.length} frame${frames.length === 1 ? '' : 's'} of ${w} x ${h}`;
-  } else {
-    const size = opt.tile || 8;
-    const t = S.newTileSet(name, { format, size, bank: format === S.VFMT_INDEXED8 ? opt.bank : 0, count: 1 });
-    t.tiles = t.tiles.concat(S.pictureTiles(pic, size, format, bank, { dither: opt.dither, skipEmpty: opt.skipEmpty }));
-    if (opt.dedupe) t.tiles = S.dedupeTiles(t.tiles).tiles;
-    if (t.tiles.length > S.MAX_TILES) die(`${t.tiles.length} tiles; a tile set holds 65536 at most`);
-    p.tilesets.push(t);
-    what = `tile set "${S.fitName(name)}": ${t.tiles.length} tiles of ${size} x ${size} (tile 0 empty)`;
-  }
+  const sprite = !!opt.sprite, [w, h] = sprite ? opt.sprite : [opt.tile || 8, opt.tile || 8];
+  const img = S.newImage(name, { w, h, format, bank: format === S.VFMT_INDEXED8 ? opt.bank : 0 });
+  const pieces = S.pictureFrames(pic, w, h, format, bank, { dither: opt.dither, skipEmpty: opt.skipEmpty, max: sprite ? Math.min(opt.frames || 65535, 65535) : 65535 });
+  img.frames = sprite ? pieces : [img.frames[0], ...pieces];
+  if (!img.frames.length) die('every frame is empty');
+  if (opt.dedupe) img.frames = S.dedupeFrames(img.frames).frames;
+  if (img.frames.length > S.MAX_FRAMES) die(`${img.frames.length} frames; an image holds 65535 at most`);
+  if (opt.origin) [img.ox, img.oy] = opt.origin;
+  p.images.push(img);
+  const n = img.frames.length;
+  const what = `image ${p.images.length - 1} "${S.fitName(name)}": ${n} ${sprite ? 'frame' : 'tile'}${n === 1 ? '' : 's'} of ${w} x ${h}${sprite ? '' : ' (tile 0 empty)'}`;
   const out = opt.output || opt.into || path.join(path.dirname(input), path.basename(input, path.extname(input)) + '.rgfx');
   let bytes;
   try { bytes = S.writeRgfx(p); } catch (e) { die(e.message); }

@@ -3,7 +3,7 @@
 // is started as an MCP client starts it, on a root folder made for the test,
 // and spoken to over stdin and stdout:
 //   1. initialize (protocol versions), ping, tools/list with annotations;
-//   2. tools/call: a sprite drawn, a picture as image content, a file saved,
+//   2. tools/call: an image drawn, a picture as image content, a file saved,
 //      opened and imported, exports to files, undo, tool errors;
 //   3. paths: outside the root, through links, wrong extensions, refused;
 //   4. protocol errors: unknown method, bad params, a line that is not JSON;
@@ -64,39 +64,39 @@ try {
   const want = S.API_TOOLS.filter((t) => !t.page).map((t) => t.name);
   check(tools.length === want.length && want.every((n) => by.has(n)), `tools/list: the editor's tools and the file tools (${tools.length})`);
   check(!by.has('captureView') && by.has('openFile') && by.has('saveFile'), 'tools/list: no page tools; openFile and saveFile');
-  check(by.get('getGraphics').annotations.readOnlyHint === true && by.get('deleteSprite').annotations.destructiveHint === true && by.get('addSprite').annotations.destructiveHint === false, 'annotations: readOnlyHint, destructiveHint');
-  check(by.get('renameSprite').annotations.idempotentHint === true && by.get('addSprite').annotations.idempotentHint === false, 'annotations: idempotentHint');
+  check(by.get('getGraphics').annotations.readOnlyHint === true && by.get('deleteImage').annotations.destructiveHint === true && by.get('addImage').annotations.destructiveHint === false, 'annotations: readOnlyHint, destructiveHint');
+  check(by.get('renameImage').annotations.idempotentHint === true && by.get('addImage').annotations.idempotentHint === false, 'annotations: idempotentHint');
   check(by.get('exportPng').annotations.readOnlyHint === false && by.get('exportPng').inputSchema.properties.path && by.get('saveFile').annotations.destructiveHint === true, 'tools that write files are not read-only; path fields');
   check(tools.every((t) => t.title && t.description && t.inputSchema.type === 'object' && !JSON.stringify(t.inputSchema).includes('fileOnly')), 'every tool: title, description, schema');
 
   // ---- 2. tools/call
-  const add = await call('addSprite', { name: 'hero', width: 8, height: 8 });
-  check(!add.isError && add.structuredContent.index === 1 && data(add).index === 1, 'addSprite: structuredContent and text');
-  await call('draw', { target: { sprite: 1 }, ops: [{ op: 'fillRect', x: 1, y: 1, x2: 6, y2: 6, colour: '#ff0000' }] });
-  const pic = await call('renderPng', { sprite: 1, scale: 2 });
+  const add = await call('addImage', { name: 'hero', width: 8, height: 8 });
+  check(!add.isError && add.structuredContent.index === 2 && data(add).index === 2, 'addImage: structuredContent and text');
+  await call('draw', { target: { image: 2 }, ops: [{ op: 'fillRect', x: 1, y: 1, x2: 6, y2: 6, colour: '#ff0000' }] });
+  const pic = await call('renderPng', { image: 2, scale: 2 });
   const img = pic.content.find((c) => c.type === 'image');
   const png = img && S.decodePng(Uint8Array.from(Buffer.from(img.data, 'base64')));
   check(img && img.mimeType === 'image/png' && png.width === 16 && png.argb[2 * 16 + 2] >>> 24 === 255 && pic.structuredContent.width === 16 && !('dataUrl' in pic.structuredContent), 'renderPng: an image content item the model sees');
   const saved = await call('saveFile', { path: 'sub/hero.rgfx' });
-  check(saved.structuredContent.path === 'sub/hero.rgfx' && S.readRgfx(fs.readFileSync(path.join(root, 'sub', 'hero.rgfx'))).sprites[1].name === 'hero', 'saveFile: a .rgfx file in the root');
+  check(saved.structuredContent.path === 'sub/hero.rgfx' && S.readRgfx(fs.readFileSync(path.join(root, 'sub', 'hero.rgfx'))).images[2].name === 'hero', 'saveFile: a .rgfx file in the root');
   await call('newGraphics', {});
   check((await call('saveFile', {})).isError, 'saveFile: after newGraphics a path is needed');
   const opened = await call('openFile', { path: 'sub/hero.rgfx' });
-  check(!opened.isError && opened.structuredContent.sprites.length === 2 && opened.structuredContent.path === 'sub/hero.rgfx', 'openFile: a .rgfx file');
-  await call('renameSprite', { sprite: 1, name: 'heroine' });
-  check(data(await call('saveFile', {})).path === 'sub/hero.rgfx' && S.readRgfx(fs.readFileSync(path.join(root, 'sub', 'hero.rgfx'))).sprites[1].name === 'heroine', 'saveFile: back to the opened file');
-  const ex = await call('exportPng', { sprite: 1, path: 'hero.png', scale: 2 });
+  check(!opened.isError && opened.structuredContent.images.length === 3 && opened.structuredContent.path === 'sub/hero.rgfx', 'openFile: a .rgfx file');
+  await call('renameImage', { image: 2, name: 'heroine' });
+  check(data(await call('saveFile', {})).path === 'sub/hero.rgfx' && S.readRgfx(fs.readFileSync(path.join(root, 'sub', 'hero.rgfx'))).images[2].name === 'heroine', 'saveFile: back to the opened file');
+  const ex = await call('exportPng', { image: 2, path: 'hero.png', scale: 2 });
   check(!ex.isError && fs.existsSync(path.join(root, 'hero.png')) && !ex.content.some((c) => c.type === 'image') && S.decodePng(fs.readFileSync(path.join(root, 'hero.png'))).width === 16, 'exportPng: to a file');
-  const im = await call('importPng', { path: 'hero.png', into: 'newSprite' });
+  const im = await call('importPng', { path: 'hero.png', into: 'newImage' });
   check(!im.isError && im.structuredContent.name === 'hero' && im.structuredContent.width === 16, 'importPng: from a file, named after it');
-  const op = await call('openFile', { path: 'hero.png', into: 'newTileSet', tileSize: 8 });
-  check(!op.isError && op.structuredContent.kind === 'tileSet' && op.structuredContent.added === 4, 'openFile: a .png imported with importPng\'s options');
-  const bin = await call('exportBin', { kind: 'sprite', index: 1, path: 'hero.bin' });
+  const op = await call('openFile', { path: 'hero.png', into: 'newImage', frameWidth: 8, frameHeight: 8, emptyFirst: true });
+  check(!op.isError && op.structuredContent.added === 4 && (await call('getGraphics', {})).structuredContent.images[4].frames === 5, 'openFile: a .png imported with importPng\'s options');
+  const bin = await call('exportBin', { kind: 'image', index: 2, path: 'hero.bin' });
   check(bin.structuredContent.bytes === 64 && fs.statSync(path.join(root, 'hero.bin')).size === 64, 'exportBin: to a file');
-  const b64 = await call('exportPng', { sprite: 1 });
+  const b64 = await call('exportPng', { image: 2 });
   check(b64.content[0].type === 'image', 'exportPng without a path: an image');
-  check(data(await call('undo', {})).done && (await call('getGraphics', {})).structuredContent.tileSets.length === 1, 'undo in the server\'s memory');
-  const bad = await call('addSprite', { width: 0 });
+  check(data(await call('undo', {})).done && (await call('getGraphics', {})).structuredContent.images.length === 4, 'undo in the server\'s memory');
+  const bad = await call('addImage', { width: 0 });
   check(bad.isError === true && bad.content[0].text === 'input.width must be from 1 to 256, not 0.', 'a tool error: isError with the message');
 
   // ---- 3. paths
@@ -111,7 +111,7 @@ try {
   await refused({ path: 'notes.rgfx' }, 'saveFile', ['notes.txt', 'not a .rgfx'], 'a .rgfx link to another kind of file');
   check(fs.readFileSync(path.join(root, 'notes.txt'), 'utf8') === 'keep me', 'and that file is untouched');
   await refused({ path: 'notes.txt' }, 'saveFile', ['writes .rgfx files only'], 'saving over a .txt file');
-  await refused({ sprite: 1, path: 'hero.rgfx' }, 'exportPng', ['writes .png files only'], 'exportPng to another extension');
+  await refused({ image: 2, path: 'hero.rgfx' }, 'exportPng', ['writes .png files only'], 'exportPng to another extension');
   await refused({ path: 'missing.rgfx' }, 'openFile', ['does not exist'], 'a missing file');
   await refused({ path: 'no/such/dir/x.rgfx' }, 'saveFile', ['folder', 'does not exist'], 'a missing folder');
   check(!fs.existsSync(path.join(outside, 'new.rgfx')), 'nothing was written outside the root');

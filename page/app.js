@@ -13,12 +13,12 @@
 
 const S = PIXEL;
 const $ = (id) => document.getElementById(id);
-const COLS = S.TILE_SHEET_COLS, PAD = 24, MAX_ZOOM = 64;
+const COLS = S.SHEET_COLS, PAD = 24, MAX_ZOOM = 64;
 const M = MinoarcStore;
 const IDX = S.VFMT_INDEXED8, T = S.TRANSPARENT;
 const TOOLS = [['pencil', 'B', '✎', 'Pencil'], ['eraser', 'E', '⌫', 'Eraser'], ['line', 'L', '╱', 'Line'],
   ['rect', 'R', '▭', 'Rectangle'], ['ellipse', 'O', '◯', 'Ellipse'], ['fill', 'G', '▧', 'Flood fill'],
-  ['picker', 'I', '⊙', 'Eyedropper'], ['select', 'M', '⬚', 'Select, move, copy and paste'], ['origin', 'H', '✛', 'Hot spot (the sprite\'s origin)']];
+  ['picker', 'I', '⊙', 'Eyedropper'], ['select', 'M', '⬚', 'Select, move, copy and paste'], ['origin', 'H', '✛', 'Hot spot (the image\'s origin)']];
 const FORMAT_OPTIONS = [[IDX, 'INDEXED8 (palette)'], [S.VFMT_RGB565, 'RGB565'], [S.VFMT_ARGB8888, 'ARGB8888']];
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
@@ -27,7 +27,7 @@ const abgr = (c) => ((c & 0xFF00FF00) | (c >>> 16 & 0xFF) | (c & 0xFF) << 16) >>
 const cssColour = (c) => `rgba(${c >>> 16 & 255},${c >>> 8 & 255},${c & 255},${((c >>> 24) / 255).toFixed(3)})`;
 
 let P = S.newGraphics();
-const ui = { kind: 'sprite', index: 0, frame: 0, tile: 1, entry: 0, bankView: 0, palPick: 16, zoom: 0,
+const ui = { kind: 'image', index: 0, frame: 0, entry: 0, sheet: false, bankView: 0, palPick: 16, zoom: 0,
   grid: true, tileGrid: true, onion: false, tool: 'pencil', filled: false, slot: 0,
   colors: [[0xFFFF, S.RGB565_TRANSPARENT], [0xFFFFFFFF, 0], [16, 0]] };
 let sel = null;              // { x, y, w, h, float: pixel values lifted or pasted, or null }
@@ -39,29 +39,26 @@ let project = null, file = null, loadingFile = false, elsewhere = false;
 
 // ---------------------------------------------------------------- the graphics file and where we are
 
-const listOf = (kind) => (kind === 'tileset' ? P.tilesets : kind === 'sprite' ? P.sprites : P.anims);
-function asset() {
-  if (ui.kind === 'anim') { const a = P.anims[ui.index]; return a ? P.sprites[a.sprite] || null : null; }
-  return listOf(ui.kind)[ui.index] || null;
-}
+const listOf = (kind) => (kind === 'image' ? P.images : P.anims);
 const curAnim = () => (ui.kind === 'anim' ? P.anims[ui.index] || null : null);
-const spriteNo = () => (ui.kind === 'sprite' ? ui.index : ui.kind === 'anim' && curAnim() ? curAnim().sprite : -1);
-function frameNo() {
-  const a = curAnim();
-  if (a) { const e = a.entries[ui.entry]; return e ? e.frame : 0; }
-  return ui.frame;
-}
+// The image shown: the selected one, or the one the selected animation shows; -1 for none.
+const imageNo = () => (ui.kind === 'image' ? ui.index : curAnim() ? curAnim().image : -1);
+const asset = () => P.images[imageNo()] || null;
+// With an animation selected, the current frame is the selected entry's.
+function entryFrame() { const an = curAnim(); if (an && an.entries[ui.entry]) ui.frame = an.entries[ui.entry].frame; }
+const frameNo = () => ui.frame;
 const formatOf = () => { const a = asset(); return a ? a.format : IDX; };
+// An image of more than one 8 x 8 or 16 x 16 frame is most likely tiles: shown as a sheet at first.
+const sheetFirst = (a) => !!a && S.tileSizeOf(a) > 0 && a.frames.length > 1;
 
 // Keep every number of `ui` pointing at something that exists.
 function fix() {
-  if (!listOf(ui.kind).length) ui.kind = P.sprites.length ? 'sprite' : P.tilesets.length ? 'tileset' : P.anims.length ? 'anim' : 'sprite';
+  if (!listOf(ui.kind).length) ui.kind = P.images.length || !P.anims.length ? 'image' : 'anim';
   ui.index = clamp(ui.index, 0, Math.max(0, listOf(ui.kind).length - 1));
   const an = curAnim();
   if (an) ui.entry = clamp(ui.entry, 0, an.entries.length - 1);
   const a = asset();
-  if (a && a.frames && ui.kind === 'sprite') ui.frame = clamp(ui.frame, 0, a.frames.length - 1);
-  if (a && a.tiles) ui.tile = clamp(ui.tile, 0, a.tiles.length - 1);
+  if (a) ui.frame = clamp(ui.frame, 0, a.frames.length - 1);
   if (P.banks.length) ui.bankView = clamp(ui.bankView, P.palFirst, P.palFirst + P.banks.length - 1);
   ui.palPick = clamp(ui.palPick, 0, 255);
 }
@@ -71,8 +68,8 @@ function select(kind, index) {
   sel = null;
   const same = kind === ui.kind && index === ui.index;
   ui.kind = kind; ui.index = index;
-  if (!same) { ui.frame = 0; ui.entry = 0; ui.tile = 1; ui.zoom = 0; }
-  fix();
+  if (!same) { ui.frame = 0; ui.entry = 0; ui.zoom = 0; ui.sheet = kind === 'anim' ? !!(P.anims[index] && P.anims[index].tile) : sheetFirst(P.images[index]); }
+  fix(); if (!same) entryFrame();
   const a = asset();
   if (a && a.format === IDX) ui.bankView = a.bank;
   if (kind === 'anim') { pv.start = performance.now(); pv.run = true; }
@@ -82,12 +79,11 @@ function select(kind, index) {
 // ---------------------------------------------------------------- undo
 
 function freeze(p) {
-  return { ...p, banks: p.banks.slice(), tilesets: p.tilesets.map((t) => ({ ...t, tiles: t.tiles.slice() })),
-    sprites: p.sprites.map((s) => ({ ...s, frames: s.frames.slice() })),
+  return { ...p, banks: p.banks.slice(), images: p.images.map((s) => ({ ...s, frames: s.frames.slice() })),
     anims: p.anims.map((a) => ({ ...a, entries: a.entries.map((e) => ({ ...e })) })),
     editor: { ...p.editor }, extra: p.extra.slice() };
 }
-const where = () => ({ kind: ui.kind, index: ui.index, frame: ui.frame, tile: ui.tile, entry: ui.entry, bankView: ui.bankView });
+const where = () => ({ kind: ui.kind, index: ui.index, frame: ui.frame, entry: ui.entry, sheet: ui.sheet, bankView: ui.bankView });
 
 // Before every change. Changes with the same key in quick succession (typing a name) make one step.
 function snapshot(key) {
@@ -128,23 +124,22 @@ function status(text, error) { $('status').textContent = text; $('foot').classLi
 
 // ---------------------------------------------------------------- the drawing surface
 
-// What the canvas shows and the tools draw on: a sprite frame, or a tile set
-// as a sheet of COLS tiles a row (tile 0 not drawable).
+// What the canvas shows and the tools draw on: a frame of the image, or all its
+// frames as a sheet of COLS a row (a tile sheet, for an image used as tiles).
 function surface() {
   const a = asset();
   if (!a) return null;
   const fmt = a.format, bank = S.bankColours(P, a.bank), t0 = T[fmt];
-  if (a.tiles) {
-    const n = a.size, count = a.tiles.length, rows = Math.ceil(count / COLS), w = COLS * n, h = rows * n;
-    const tileAt = (x, y) => (x < 0 || y < 0 || x >= w || y >= h ? -1 : Math.floor(y / n) * COLS + Math.floor(x / n));
+  if (ui.sheet) {
+    const fw = a.w, fh = a.h, count = a.frames.length, rows = Math.ceil(count / COLS), w = COLS * fw, h = rows * fh;
+    const frameAt = (x, y) => (x < 0 || y < 0 || x >= w || y >= h ? -1 : Math.floor(y / fh) * COLS + Math.floor(x / fw));
     const valid = (t) => t >= 0 && t < count;
-    return { a, fmt, bank, w, h, n, count, tileAt,
-      can: (x, y) => { const t = tileAt(x, y); return t > 0 && t < count; },
-      exists: (x, y) => valid(tileAt(x, y)),
-      get: (x, y) => { const t = tileAt(x, y); return valid(t) ? a.tiles[t][(y % n) * n + (x % n)] : t0; },
-      set: (x, y, v) => { const t = tileAt(x, y); if (t > 0 && t < count) own(a.tiles, t)[(y % n) * n + (x % n)] = v; },
-      box: (x, y) => [x - x % n, y - y % n, n, n],
-      tileBox: (t) => [(t % COLS) * n, Math.floor(t / COLS) * n, n, n] };
+    const can = (x, y) => valid(frameAt(x, y));
+    return { a, fmt, bank, w, h, fw, fh, count, frameAt, sheet: true, can, exists: can,
+      get: (x, y) => { const t = frameAt(x, y); return valid(t) ? a.frames[t][(y % fh) * fw + (x % fw)] : t0; },
+      set: (x, y, v) => { const t = frameAt(x, y); if (valid(t)) own(a.frames, t)[(y % fh) * fw + (x % fw)] = v; },
+      box: (x, y) => [x - x % fw, y - y % fh, fw, fh],
+      frameBox: (t) => [(t % COLS) * fw, Math.floor(t / COLS) * fh, fw, fh] };
   }
   const f = clamp(frameNo(), 0, a.frames.length - 1), w = a.w, h = a.h;
   const can = (x, y) => x >= 0 && y >= 0 && x < w && y < h;
@@ -169,10 +164,9 @@ function writeRect(sf, x0, y0, w, h, buf, opaqueOnly) {
 }
 const paint = (sf, pts, v) => { for (const [x, y] of pts) sf.set(x, y, v); };
 
-// The part transforms work on without a selection: this tile, or the whole frame.
+// The part transforms work on without a selection: the whole frame (in a sheet, the current one).
 function wholeArea(sf) {
-  if (sf.a.tiles) return ui.tile > 0 ? sf.tileBox(ui.tile) : null;
-  return [0, 0, sf.w, sf.h];
+  return sf.sheet ? sf.frameBox(clamp(ui.frame, 0, sf.count - 1)) : [0, 0, sf.w, sf.h];
 }
 
 // ---------------------------------------------------------------- selection, clipboard, transforms
@@ -194,7 +188,7 @@ function commitFloat() {
 function copy(cut) {
   const sf = surface();
   if (!sf) return;
-  const r = sel ? [sel.x, sel.y, sel.w, sel.h] : wholeArea(sf) || sf.tileBox(0);
+  const r = sel ? [sel.x, sel.y, sel.w, sel.h] : wholeArea(sf);
   const buf = sel && sel.float ? sel.float.slice() : readRect(sf, ...r);
   clip = { w: r[2], h: r[3], buf, fmt: sf.fmt, bank: sf.bank ? sf.bank.slice() : null };
   if (cut) {
@@ -214,7 +208,7 @@ function paste() {
   let x = 0, y = 0;
   if (hover && sf.exists(hover[0], hover[1])) [x, y] = hover;
   else if (sel) ({ x, y } = sel);
-  else if (sf.a.tiles) [x, y] = sf.tileBox(Math.max(1, ui.tile));
+  else if (sf.sheet) [x, y] = wholeArea(sf);
   snapshot();
   sel = { x, y, w: clip.w, h: clip.h, float: buf };
   setTool('select');
@@ -246,7 +240,6 @@ function transform(op) {
     return;
   }
   const r = wholeArea(sf);
-  if (!r) return status('Tile 0 is never drawn: pick another tile first.', true);
   if (op === 'rotate' && r[2] !== r[3]) return status('Select a square part to turn a frame that is not square.', true);
   snapshot();
   const [buf] = OPS[op](readRect(sf, ...r), r[2], r[3]);
@@ -296,7 +289,7 @@ function renderCanvas() {
   if (!sf) {
     spacer.style.width = spacer.style.height = '0px';
     ctx.fillStyle = theme.dim; ctx.font = `13px ${theme.mono}`;
-    ctx.fillText('Add a tile set or a sprite to draw on.', 20, 30);
+    ctx.fillText('Add an image to draw on.', 20, 30);
     $('z-val').textContent = '';
     return;
   }
@@ -320,7 +313,7 @@ function renderCanvas() {
   // the pixels: onion skin under transparent ones, the floating selection and a shape being drawn on top
   tmp.width = vw; tmp.height = vh;
   const tctx = tmp.getContext('2d'), img = tctx.createImageData(vw, vh), d32 = new Uint32Array(img.data.buffer);
-  const onion = ui.onion && sf.a.frames && sf.f > 0 ? sf.a.frames[sf.f - 1] : null;
+  const onion = ui.onion && !sf.sheet && sf.f > 0 ? sf.a.frames[sf.f - 1] : null;
   const shape = drag && drag.preview ? new Set(drag.preview.map(([x, y]) => y * sf.w + x)) : null;
   const fl = sel && sel.float ? sel : null;
   for (let y = y0; y < y1; y++)
@@ -343,32 +336,23 @@ function renderCanvas() {
   ctx.drawImage(tmp, ox + x0 * z, oy + y0 * z, vw * z, vh * z);
 
   const px = (x) => ox + x * z, py = (y) => oy + y * z;
-  const lines = (step, colour, width) => {
+  const lines = (sx, sy, colour, width) => {
     ctx.strokeStyle = colour; ctx.lineWidth = width;
     ctx.beginPath();
-    for (let x = Math.ceil(x0 / step) * step; x <= x1; x += step) { ctx.moveTo(px(x) + 0.5, py(y0)); ctx.lineTo(px(x) + 0.5, py(y1)); }
-    for (let y = Math.ceil(y0 / step) * step; y <= y1; y += step) { ctx.moveTo(px(x0), py(y) + 0.5); ctx.lineTo(px(x1), py(y) + 0.5); }
+    for (let x = Math.ceil(x0 / sx) * sx; x <= x1; x += sx) { ctx.moveTo(px(x) + 0.5, py(y0)); ctx.lineTo(px(x) + 0.5, py(y1)); }
+    for (let y = Math.ceil(y0 / sy) * sy; y <= y1; y += sy) { ctx.moveTo(px(x0), py(y) + 0.5); ctx.lineTo(px(x1), py(y) + 0.5); }
     ctx.stroke();
   };
-  if (ui.grid && z >= 6) lines(1, theme.line, 1);
-  if (ui.tileGrid) lines(sf.n || 8, theme.faint, 1);
+  if (ui.grid && z >= 6) lines(1, 1, theme.line, 1);
+  if (ui.tileGrid) { if (sf.sheet) lines(sf.fw, sf.fh, theme.faint, 1); else lines(8, 8, theme.faint, 1); }
 
-  if (sf.a.tiles) {
-    // tile 0, never drawn; places past the last tile
-    const [tx, ty, n] = sf.tileBox(0);
-    ctx.save();
-    ctx.beginPath(); ctx.rect(px(tx), py(ty), n * z, n * z); ctx.clip();
-    ctx.fillStyle = theme.panel; ctx.globalAlpha = 0.75; ctx.fillRect(px(tx), py(ty), n * z, n * z); ctx.globalAlpha = 1;
-    ctx.strokeStyle = theme.faint; ctx.lineWidth = 1; ctx.beginPath();
-    for (let k = -n * z; k < n * z; k += 6) { ctx.moveTo(px(tx) + k, py(ty) + n * z); ctx.lineTo(px(tx) + k + n * z, py(ty)); }
-    ctx.stroke();
-    ctx.fillStyle = theme.dim; ctx.font = `${clamp(n * z / 3, 9, 14)}px ${theme.mono}`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-    ctx.fillText('0', px(tx) + n * z / 2, py(ty) + n * z / 2);
-    ctx.restore();
+  if (sf.sheet) {
+    // places past the last frame, and the current frame
+    const { fw, fh } = sf;
     ctx.fillStyle = theme.bg;
-    for (let t = sf.count; t < Math.ceil(sf.count / COLS) * COLS; t++) { const [bx, by] = sf.tileBox(t); ctx.fillRect(px(bx), py(by), n * z, n * z); }
-    const [cx, cy] = sf.tileBox(ui.tile);
-    ctx.strokeStyle = theme.cur; ctx.lineWidth = 2; ctx.strokeRect(px(cx) + 1, py(cy) + 1, n * z - 2, n * z - 2);
+    for (let t = sf.count; t < Math.ceil(sf.count / COLS) * COLS; t++) { const [bx, by] = sf.frameBox(t); ctx.fillRect(px(bx), py(by), fw * z, fh * z); }
+    const [cx, cy] = sf.frameBox(clamp(ui.frame, 0, sf.count - 1));
+    ctx.strokeStyle = theme.cur; ctx.lineWidth = 2; ctx.strokeRect(px(cx) + 1, py(cy) + 1, fw * z - 2, fh * z - 2);
   } else {
     // the origin (hot spot)
     const a = sf.a, cx = px(a.ox) + z / 2, cy = py(a.oy) + z / 2;
@@ -435,10 +419,8 @@ scroller.addEventListener('pointerdown', (e) => {
   e.preventDefault();
   try { scroller.setPointerCapture(e.pointerId); } catch { /* a pointer the browser did not report */ }
   const [x, y] = toPixel(e), k = e.button === 2 ? 1 : 0, fmt = sf.fmt;
-  if (sf.a.tiles && sf.exists(x, y)) { ui.tile = sf.tileAt(x, y); renderStrip(); }
+  if (sf.sheet && sf.exists(x, y) && sf.frameAt(x, y) !== ui.frame) { ui.frame = sf.frameAt(x, y); renderStrip(); renderProps(); }
   const value = ui.tool === 'eraser' ? T[fmt] : ui.colors[fmt][k];
-  if (sf.a.tiles && sf.tileAt(x, y) === 0 && ['pencil', 'eraser', 'line', 'rect', 'ellipse', 'fill'].includes(ui.tool))
-    status('Tile 0 is stored but never drawn, so it cannot be drawn on.');
   switch (ui.tool) {
     case 'pencil': case 'eraser':
       commitFloat(); snapshot();
@@ -477,8 +459,8 @@ scroller.addEventListener('pointerdown', (e) => {
       }
       break;
     case 'origin':
-      if (sf.a.frames) {
-        snapshot('origin' + spriteNo());
+      if (!sf.sheet) {
+        snapshot('origin' + imageNo());
         sf.a.ox = x; sf.a.oy = y;
         drag = { origin: true };
         changed(); renderProps();
@@ -549,7 +531,7 @@ function showPos(sf, x, y) {
   if (!sf.exists(x, y)) { $('pos').textContent = ''; return; }
   const v = sf.get(x, y);
   let t = `x ${x} y ${y}`;
-  if (sf.a.tiles) t += ` · tile ${sf.tileAt(x, y)} (${x % sf.n}, ${y % sf.n})`;
+  if (sf.sheet) t += ` · frame ${sf.frameAt(x, y)} (${x % sf.fw}, ${y % sf.fh})`;
   if (sf.fmt === IDX) t += ` · colour ${v}${v ? ' ' + S.argbToHex(S.valueToArgb(IDX, v, sf.bank)) : ' (transparent)'}`;
   else if (S.isTransparent(sf.fmt, v)) t += ' · transparent';
   else t += ` · 0x${hex(v >>> 0, sf.fmt === S.VFMT_RGB565 ? 4 : 8)}`;
@@ -580,19 +562,19 @@ function bankChips(b) {
   return `<span class="chips">${[1, 16, 40, 80, 120, 160, 200, 240].map((i) => `<i style="background:${cssColour(b[i] | 0xFF000000)}"></i>`).join('')}</span>`;
 }
 function renderLists() {
-  const users = (n) => [...P.tilesets, ...P.sprites].filter((a) => a.format === IDX && a.bank === n).length;
+  const users = (n) => P.images.filter((a) => a.format === IDX && a.bank === n).length;
   $('l-bank').innerHTML = P.banks.length ? P.banks.map((b, i) => {
     const n = P.palFirst + i;
     return `<li data-k="${n}" class="${n === ui.bankView ? 'sel' : ''}">${bankChips(b)}bank ${n} <span class="meta">· ${users(n)} using</span></li>`;
   }).join('') : '<li class="none">no palette</li>';
   const item = (kind, i, label, meta) => `<li data-k="${i}" class="${ui.kind === kind && ui.index === i ? 'sel on' : ''}"><span class="n">${i}</span> ${esc(label || '(no name)')} <span class="meta">${meta}</span></li>`;
-  $('l-tileset').innerHTML = P.tilesets.map((t, i) => item('tileset', i, t.name, `${t.size}px ×${t.tiles.length} ${FMT_SHORT[t.format]}`)).join('') || '<li class="none">none</li>';
-  $('l-sprite').innerHTML = P.sprites.map((s, i) => item('sprite', i, s.name, `${s.w}×${s.h} ×${s.frames.length} ${FMT_SHORT[s.format]}`)).join('') || '<li class="none">none</li>';
-  $('l-anim').innerHTML = P.anims.map((a, i) => item('anim', i, a.name, `→ ${esc(P.sprites[a.sprite] ? P.sprites[a.sprite].name : '?')} ·${a.entries.length}`)).join('') || '<li class="none">none</li>';
+  $('l-image').innerHTML = P.images.map((s, i) => item('image', i, s.name, `${sheetFirst(s) ? '▦ ' : ''}${s.w}×${s.h} ×${s.frames.length} ${FMT_SHORT[s.format]}`)).join('') || '<li class="none">none</li>';
+  $('l-anim').innerHTML = P.anims.map((a, i) => item('anim', i, a.name,
+    `→ ${esc(P.images[a.image] ? P.images[a.image].name : '?')}${a.tile ? ` tile ${a.tile}` : ''} ·${a.entries.length}`)).join('') || '<li class="none">none</li>';
   $('pal-first').value = P.palFirst;
   $('pal-first').disabled = !P.banks.length;
 }
-for (const kind of ['tileset', 'sprite', 'anim'])
+for (const kind of ['image', 'anim'])
   $('l-' + kind).addEventListener('click', (e) => { const li = e.target.closest('li[data-k]'); if (li) select(kind, +li.dataset.k); });
 $('l-bank').addEventListener('click', (e) => { const li = e.target.closest('li[data-k]'); if (li) { ui.bankView = +li.dataset.k; renderLists(); renderColours(); } });
 
@@ -601,8 +583,7 @@ function uniqueName(base, list) {
   if (!names.has(base)) return base;
   for (let i = 2; ; i++) { const n = S.fitName(`${base.slice(0, 12)} ${i}`); if (!names.has(n)) return n; }
 }
-const copyAsset = (a) => (a.tiles ? { ...a, tiles: a.tiles.map((t) => t.slice()) } : a.frames ? { ...a, frames: a.frames.map((f) => f.slice()) }
-  : { ...a, entries: a.entries.map((e) => ({ ...e })) });
+const copyAsset = (a) => (a.frames ? { ...a, frames: a.frames.map((f) => f.slice()) } : { ...a, entries: a.entries.map((e) => ({ ...e })) });
 const firstBank = () => (P.banks.length ? (ui.bankView >= P.palFirst ? ui.bankView : P.palFirst) : 0);
 
 async function listAction(kind, act) {
@@ -610,16 +591,20 @@ async function listAction(kind, act) {
   const list = listOf(kind), i = ui.kind === kind ? ui.index : -1;
   if (act === 'add') {
     snapshot();
-    if (kind === 'tileset') P.tilesets.push(S.newTileSet(uniqueName('tiles', P.tilesets), { bank: firstBank() }));
-    else if (kind === 'sprite') P.sprites.push(S.newSprite(uniqueName('sprite', P.sprites), { bank: firstBank() }));
+    if (kind === 'image') P.images.push(S.newImage(uniqueName('image', P.images), { bank: firstBank() }));
     else {
-      const s = spriteNo() >= 0 ? spriteNo() : 0;
-      if (!P.sprites[s]) { undoStack.pop(); return status('An animation shows a sprite: add a sprite first.', true); }
-      P.anims.push(S.newAnim(uniqueName('anim', P.anims), s, P.sprites[s].frames.map((_, f) => ({ frame: f, ticks: 8 })), S.ANIM_LOOP));
+      const im = imageNo() >= 0 ? imageNo() : 0, a = P.images[im];
+      if (!a) { undoStack.pop(); return status('An animation shows the frames of an image: add an image first.', true); }
+      if (ui.sheet && a.frames.length > 1) {
+        // In a sheet: a tile animation of the current frame and the next ones, up to 4.
+        const tile = clamp(ui.frame, 1, a.frames.length - 1);
+        P.anims.push(S.newAnim(uniqueName('anim', P.anims), im, Array.from({ length: Math.min(4, a.frames.length - tile) }, (_, k) => ({ frame: tile + k, ticks: 8 })), S.ANIM_LOOP, tile));
+        status(`A tile animation of tile ${tile}: where a tile map places tile ${tile}, the game shows the entries' frames in turn.`);
+      } else P.anims.push(S.newAnim(uniqueName('anim', P.anims), im, a.frames.slice(0, S.MAX_ENTRIES).map((_, f) => ({ frame: f, ticks: 8 })), S.ANIM_LOOP));
     }
     changed(); return select(kind, listOf(kind).length - 1);
   }
-  if (i < 0 || !list[i]) return status(`Select a ${kind === 'tileset' ? 'tile set' : kind === 'sprite' ? 'sprite' : 'animation'} first.`, true);
+  if (i < 0 || !list[i]) return status(`Select ${kind === 'image' ? 'an image' : 'an animation'} first.`, true);
   if (act === 'dup') {
     snapshot();
     const c = copyAsset(list[i]);
@@ -628,12 +613,12 @@ async function listAction(kind, act) {
     changed(); return select(kind, list.length - 1);
   }
   if (act === 'del') {
-    if (kind === 'sprite') {
-      const uses = P.anims.filter((a) => a.sprite === i).length;
-      if (uses && !(await ask('Delete the sprite?', `${uses} animation${uses > 1 ? 's show' : ' shows'} "${list[i].name}" and will be deleted with it.`, { ok: 'Delete' }))) return;
+    if (kind === 'image') {
+      const uses = P.anims.filter((a) => a.image === i).length;
+      if (uses && !(await ask('Delete the image?', `${uses} animation${uses > 1 ? 's show' : ' shows'} "${list[i].name}" and will be deleted with it.`, { ok: 'Delete' }))) return;
       snapshot();
       const order = list.map((_, k) => k).filter((k) => k !== i);
-      P.sprites = S.applyOrder(P.sprites, order); S.remapSprites(P, order);
+      P.images = S.applyOrder(P.images, order); S.remapImages(P, order);
     } else { snapshot(); list.splice(i, 1); }
     changed(); return select(kind, Math.max(0, i - 1));
   }
@@ -642,8 +627,7 @@ async function listAction(kind, act) {
     if (to < 0 || to >= list.length) return;
     snapshot();
     const order = S.moveOrder(list.length, i, to);
-    if (kind === 'tileset') P.tilesets = S.applyOrder(P.tilesets, order);
-    else if (kind === 'sprite') { P.sprites = S.applyOrder(P.sprites, order); S.remapSprites(P, order); }
+    if (kind === 'image') { P.images = S.applyOrder(P.images, order); S.remapImages(P, order); }
     else P.anims = S.applyOrder(P.anims, order);
     changed(); return select(kind, to);
   }
@@ -660,12 +644,12 @@ async function bankAction(act) {
   }
   if (act === 'del') {
     if (!P.banks.length) return;
-    const users = [...P.tilesets, ...P.sprites].filter((a) => a.format === IDX && a.bank === n);
-    if (!(await ask(`Delete bank ${n}?`, users.length ? `${users.length} INDEXED8 asset${users.length > 1 ? 's draw' : ' draws'} with it and will use bank ${P.palFirst === n ? n : P.palFirst} instead; the banks after it move down one number, with the assets that use them.`
-      : 'The banks after it move down one number, with the assets that use them.', { ok: 'Delete' }))) return;
+    const users = P.images.filter((a) => a.format === IDX && a.bank === n);
+    if (!(await ask(`Delete bank ${n}?`, users.length ? `${users.length} INDEXED8 image${users.length > 1 ? 's draw' : ' draws'} with it and will use bank ${P.palFirst === n ? n : P.palFirst} instead; the banks after it move down one number, with the images that use them.`
+      : 'The banks after it move down one number, with the images that use them.', { ok: 'Delete' }))) return;
     snapshot();
     P.banks.splice(n - P.palFirst, 1);
-    for (const a of [...P.tilesets, ...P.sprites]) { if (a.bank === n) a.bank = P.palFirst; else if (a.bank > n && a.bank < P.palFirst + P.banks.length + 1) a.bank--; }
+    for (const a of P.images) { if (a.bank === n) a.bank = P.palFirst; else if (a.bank > n && a.bank < P.palFirst + P.banks.length + 1) a.bank--; }
     fix(); changed(); return renderAll();
   }
 }
@@ -677,10 +661,10 @@ $('pal-first').addEventListener('change', (e) => {
   const f = clamp(+e.target.value | 0, 0, 16 - P.banks.length), delta = f - P.palFirst;
   if (!delta) { e.target.value = P.palFirst; return; }
   snapshot();
-  for (const a of [...P.tilesets, ...P.sprites]) if (a.bank >= P.palFirst && a.bank < P.palFirst + P.banks.length) a.bank += delta;
+  for (const a of P.images) if (a.bank >= P.palFirst && a.bank < P.palFirst + P.banks.length) a.bank += delta;
   P.palFirst = f; ui.bankView += delta;
   changed(); renderAll();
-  status(`The banks are now ${f}-${f + P.banks.length - 1}; the assets that used them moved with them.`);
+  status(`The banks are now ${f}-${f + P.banks.length - 1}; the images that used them moved with them.`);
 });
 
 // ---------------------------------------------------------------- right: properties
@@ -694,31 +678,32 @@ function renderProps() {
   const el = $('props'), focus = document.activeElement && el.contains(document.activeElement) ? document.activeElement.dataset.f : null;
   if (focus === 'name') return;              // keep typing undisturbed
   const a = ui.kind === 'anim' ? curAnim() : asset();
-  if (!a) { $('p-title').textContent = 'Nothing selected'; el.innerHTML = '<p class="help">Add a tile set, a sprite or an animation on the left.</p>'; return; }
+  if (!a) { $('p-title').textContent = 'Nothing selected'; el.innerHTML = '<p class="help">Add an image or an animation on the left.</p>'; return; }
   const name = `<label>Name</label><input data-f="name" value="${esc(a.name)}" title="16 bytes of UTF-8 at most">`;
-  if (ui.kind === 'tileset') {
-    $('p-title').textContent = `Tile set ${ui.index}`;
-    el.innerHTML = `<div class="form">${name}
-      <label>Format</label>${formatSelect(a.format)}
-      ${a.format === IDX ? `<label>Bank</label><select data-f="bank">${bankOptions(a.bank)}</select>` : ''}
-      <label>Tile size</label><select data-f="size"><option value="8"${a.size === 8 ? ' selected' : ''}>8 × 8</option><option value="16"${a.size === 16 ? ' selected' : ''}>16 × 16</option></select>
-      <label>Tiles</label><span class="pair"><input type="number" data-f="count" min="1" max="65536" value="${a.tiles.length}"> tile 0 included</span>
-      </div><div class="row"><button data-act="dedupe" title="Leave out tiles that repeat an earlier one">Deduplicate tiles</button></div>`;
-  } else if (ui.kind === 'sprite') {
-    $('p-title').textContent = `Sprite ${ui.index}`;
+  const plays = (x) => `<label>Plays</label><span class="pair"><label class="inline"><input type="checkbox" data-f="loop"${x.flags & S.ANIM_LOOP ? ' checked' : ''}> loop</label>
+        <label class="inline"><input type="checkbox" data-f="pingpong"${x.flags & S.ANIM_PINGPONG ? ' checked' : ''}> ping-pong</label></span>`;
+  if (ui.kind === 'image') {
+    const ts = S.tileSizeOf(a);
+    $('p-title').textContent = `Image ${ui.index}`;
     el.innerHTML = `<div class="form">${name}
       <label>Format</label>${formatSelect(a.format)}
       ${a.format === IDX ? `<label>Bank</label><select data-f="bank">${bankOptions(a.bank)}</select>` : ''}
       <label>Size</label><span class="pair"><input type="number" data-f="w" min="1" max="256" value="${a.w}"> × <input type="number" data-f="h" min="1" max="256" value="${a.h}"></span>
+      <label>Frames</label><span class="pair"><input type="number" data-f="count" min="1" max="${S.MAX_FRAMES}" value="${a.frames.length}"> frame ${ui.frame} shown</span>
+      ${ts ? `<label>Tile size</label><select data-f="tilesize"><option value="8"${ts === 8 ? ' selected' : ''}>8 × 8</option><option value="16"${ts === 16 ? ' selected' : ''}>16 × 16</option></select>` : ''}
       <label>Origin</label><span class="pair"><input type="number" data-f="ox" min="-32768" max="32767" value="${a.ox}"> , <input type="number" data-f="oy" min="-32768" max="32767" value="${a.oy}"></span>
-      </div><p class="help">The origin (hot spot, <kbd>H</kbd>) is where the game places the sprite: feet, centre. It may lie outside the picture.</p>`;
+      </div><div class="row"><button data-act="dedupe" title="Leave out frames that repeat an earlier one">Deduplicate frames</button></div>
+      <p class="help">${ts ? `Usable as tiles: frame n is tile n, and frame 0 is the empty tile a tile map shows as nothing. ` : ''}Whether an image is a sprite or tiles is the game's choice.
+        The origin (hot spot, <kbd>H</kbd>) is where the game places a sprite: feet, centre. <kbd>S</kbd> shows all frames as a sheet.</p>`;
   } else {
-    $('p-title').textContent = `Animation ${ui.index}`;
+    const im = P.images[a.image];
+    $('p-title').textContent = `${a.tile ? 'Tile animation' : 'Animation'} ${ui.index}`;
     el.innerHTML = `<div class="form">${name}
-      <label>Sprite</label><select data-f="sprite">${P.sprites.map((s, i) => `<option value="${i}"${i === a.sprite ? ' selected' : ''}>${i} ${esc(s.name)}</option>`).join('')}</select>
-      <label>Plays</label><span class="pair"><label class="inline"><input type="checkbox" data-f="loop"${a.flags & S.ANIM_LOOP ? ' checked' : ''}> loop</label>
-        <label class="inline"><input type="checkbox" data-f="pingpong"${a.flags & S.ANIM_PINGPONG ? ' checked' : ''}> ping-pong</label></span>
-      </div><p class="help">Without loop it stops on its last entry; ping-pong plays back and forth.</p>`;
+      <label>Image</label><select data-f="image">${P.images.map((s, i) => `<option value="${i}"${i === a.image ? ' selected' : ''}>${i} ${esc(s.name)}</option>`).join('')}</select>
+      <label>Animates tile</label><span class="pair"><input type="number" data-f="tile" min="0" max="${im ? im.frames.length - 1 : 0}" value="${a.tile}"> 0 for none</span>
+      ${plays(a)}
+      </div><p class="help">${a.tile ? `Wherever a tile map places tile ${a.tile}, the game shows the entries' frames in turn (water, torches), by copying each entry's pixels over tile ${a.tile}'s.`
+        : 'The entries show frames of the image; give it a tile to animate that tile wherever a tile map places it.'} Without loop it stops on its last entry; ping-pong plays back and forth.</p>`;
   }
 }
 $('props').addEventListener('input', (e) => {
@@ -738,16 +723,21 @@ async function setProp(f, input) {
   if (ui.kind === 'anim') {
     const a = curAnim();
     snapshot();
-    if (f === 'sprite') {
-      a.sprite = v;
-      const n = P.sprites[v].frames.length;
+    if (f === 'image') {
+      a.image = v;
+      const n = P.images[v].frames.length;
       for (const en of a.entries) en.frame = Math.min(en.frame, n - 1);
+      if (a.tile >= n) a.tile = 0;
+      entryFrame();
+    } else if (f === 'tile') {
+      a.tile = clamp(v | 0, 0, P.images[a.image].frames.length - 1);
+      if (a.tile) ui.sheet = true;
     } else if (f === 'loop') a.flags = input.checked ? a.flags | S.ANIM_LOOP : a.flags & ~S.ANIM_LOOP;
     else if (f === 'pingpong') a.flags = input.checked ? a.flags | S.ANIM_PINGPONG : a.flags & ~S.ANIM_PINGPONG;
     pv.start = performance.now();
     changed(); return renderAll();
   }
-  const a = asset();
+  const a = asset(), im = imageNo();
   if (!a) return;
   commitFloat(); sel = null;
   if (f === 'format') {
@@ -758,26 +748,30 @@ async function setProp(f, input) {
     if (!r) return renderProps();
     snapshot();
     if (v === IDX && !P.banks.length) { P.palFirst = 0; P.banks = [S.defaultPalette()]; ui.bankView = 0; }
-    S.convertAsset(P, a, v, v === IDX ? firstBank() : a.bank, { dither: r.checked });
+    S.convertImage(P, a, v, v === IDX ? firstBank() : a.bank, { dither: r.checked });
     status(`Converted to ${S.FORMAT_NAMES[v]}.`);
   } else if (f === 'bank') {
     snapshot(); a.bank = v; ui.bankView = v;
-  } else if (f === 'size') {
-    if (v === a.size) return;
-    if (!(await ask(`Make the tiles ${v} × ${v}?`, v === 16 ? 'The tiles after tile 0 are joined four by four: tiles 1-4 become tile 1 (top left, top right, bottom left, bottom right), 5-8 tile 2, and so on.'
-      : 'Each tile after tile 0 is cut into four: top left, top right, bottom left, bottom right.', { ok: 'Change' }))) return renderProps();
+  } else if (f === 'tilesize') {
+    const from = S.tileSizeOf(a);
+    if (v === from) return;
+    if (!(await ask(`Make the tiles ${v} × ${v}?`, v === 16 ? 'The frames after frame 0 are joined four by four: frames 1-4 become frame 1 (top left, top right, bottom left, bottom right), 5-8 frame 2, and so on.'
+      : 'Each frame after frame 0 is cut into four: top left, top right, bottom left, bottom right.', { ok: 'Change' }))) return renderProps();
     snapshot();
-    try { S.retileSet(a, v); } catch (e) { undoStack.pop(); status(e.message, true); return renderProps(); }
-    ui.zoom = 0;
+    try { S.retileImage(a, v); } catch (e) { undoStack.pop(); status(e.message, true); return renderProps(); }
+    const map = S.retileMap(from, v);
+    S.remapFrames(P, im, (k) => { const t = map(k); return t < a.frames.length ? t : -1; });
+    ui.frame = map(ui.frame); ui.zoom = 0;
   } else if (f === 'count') {
-    const n = clamp(v | 0, 1, S.MAX_TILES);
-    if (n === a.tiles.length) return renderProps();
-    if (n < a.tiles.length) {
-      const lost = a.tiles.slice(n).filter((t) => !S.allOf(t, T[a.format])).length;
-      if (lost && !(await ask(`Remove ${a.tiles.length - n} tiles?`, `${lost} of them ${lost > 1 ? 'have' : 'has'} pixels.`, { ok: 'Remove' }))) return renderProps();
+    const n = clamp(v | 0, 1, S.MAX_FRAMES);
+    if (n === a.frames.length) return renderProps();
+    if (n < a.frames.length) {
+      const lost = a.frames.slice(n).filter((t) => !S.allOf(t, T[a.format])).length;
+      if (lost && !(await ask(`Remove ${a.frames.length - n} frames?`, `${lost} of them ${lost > 1 ? 'have' : 'has'} pixels.`, { ok: 'Remove' }))) return renderProps();
     }
     snapshot();
-    a.tiles = n < a.tiles.length ? a.tiles.slice(0, n) : a.tiles.concat(Array.from({ length: n - a.tiles.length }, () => new Uint32Array(a.size * a.size).fill(T[a.format])));
+    a.frames = n < a.frames.length ? a.frames.slice(0, n) : a.frames.concat(Array.from({ length: n - a.frames.length }, () => new Uint32Array(a.w * a.h).fill(T[a.format])));
+    S.remapFrames(P, im, (k) => (k < n ? k : -1));
   } else if (f === 'w' || f === 'h') {
     const nw = f === 'w' ? clamp(v | 0, 1, 256) : a.w, nh = f === 'h' ? clamp(v | 0, 1, 256) : a.h;
     if (nw === a.w && nh === a.h) return renderProps();
@@ -785,21 +779,23 @@ async function setProp(f, input) {
     a.frames = a.frames.map((fr) => S.resizeBuffer(fr, a.w, a.h, nw, nh, T[a.format]));
     a.w = nw; a.h = nh; ui.zoom = 0;
   } else if (f === 'ox' || f === 'oy') {
-    snapshot('origin' + ui.index);
+    snapshot('origin' + im);
     a[f] = clamp(v | 0, -32768, 32767);
   }
   fix(); changed(); renderAll();
 }
 async function dedupe() {
-  const a = asset();
-  if (!a || !a.tiles) return;
-  const d = S.dedupeTiles(a.tiles), n = a.tiles.length - d.tiles.length;
-  if (!n) return status('No tile repeats another.');
-  if (!(await ask(`Leave out ${n} duplicate tile${n > 1 ? 's' : ''}?`, 'The tiles after them move down to fill the gaps, so their numbers change: tilemaps made with the old numbers need the new ones.', { ok: 'Leave out' }))) return;
+  const a = asset(), im = imageNo();
+  if (!a) return;
+  const d = S.dedupeFrames(a.frames), n = a.frames.length - d.frames.length;
+  if (!n) return status('No frame repeats another.');
+  if (!(await ask(`Leave out ${n} duplicate frame${n > 1 ? 's' : ''}?`, 'The frames after them move down to fill the gaps, so their numbers change: tile maps made with the old numbers need the new ones (animations follow).', { ok: 'Leave out' }))) return;
   snapshot();
-  a.tiles = d.tiles;
+  a.frames = d.frames;
+  S.remapFrames(P, im, (k) => d.map[k]);
+  ui.frame = d.map[ui.frame] ?? 0;
   fix(); changed(); renderAll();
-  status(`${n} duplicate tile${n > 1 ? 's' : ''} left out; ${a.tiles.length} tiles.`);
+  status(`${n} duplicate frame${n > 1 ? 's' : ''} left out; ${a.frames.length} frames.`);
 }
 
 // ---------------------------------------------------------------- right: colours
@@ -832,7 +828,7 @@ function renderColours() {
   $('bank-view').innerHTML = bankOptions(ui.bankView);
   $('bank-view').disabled = !P.banks.length;
   $('bank-note').textContent = !P.banks.length ? 'The graphics file has no palette: add a bank on the left.'
-    : a && a.format === IDX && a.bank !== ui.bankView ? `This ${a.tiles ? 'tile set' : 'sprite'} draws with bank ${a.bank}; you are editing bank ${ui.bankView}.` : '';
+    : a && a.format === IDX && a.bank !== ui.bankView ? `This image draws with bank ${a.bank}; you are editing bank ${ui.bankView}.` : '';
   const ctx = palCanvas.getContext('2d');
   ctx.clearRect(0, 0, palCanvas.width, palCanvas.height);
   ctx.fillStyle = ctx.createPattern(checker, 'repeat');
@@ -869,7 +865,7 @@ function renderColours() {
 function renderUsed() {
   const a = asset(), el = $('used');
   if (!el || !a || a.format === IDX) return;
-  const seen = new Set(), pieces = a.tiles || [a.frames[clamp(frameNo(), 0, a.frames.length - 1)]];
+  const seen = new Set(), pieces = ui.sheet ? a.frames : [a.frames[clamp(frameNo(), 0, a.frames.length - 1)]];
   outer: for (const p of pieces) for (const v of p) { if (!S.isTransparent(a.format, v)) seen.add(v >>> 0); if (seen.size >= 48) break outer; }
   el.innerHTML = [...seen].map((v) => `<button data-v="${v}" title="0x${hex(v, a.format === S.VFMT_RGB565 ? 4 : 8)}" style="background:${cssColour(S.valueToArgb(a.format, v, null))}"></button>`).join('');
 }
@@ -925,9 +921,10 @@ function swapColours() { const c = ui.colors[formatOf()]; [c[0], c[1]] = [c[1], 
 // ---------------------------------------------------------------- centre: tools, frames, entries
 
 function renderTools() {
-  $('tools').innerHTML = TOOLS.map(([t, key, icon, name]) => `<button data-t="${t}" class="${t === ui.tool ? 'sel' : ''}" title="${name} (${key})">${icon}<span class="k">${key}</span></button>`).join('');
+  $('tools').innerHTML = TOOLS.map(([t, key, icon, name]) => `<button data-t="${t}" class="${t === ui.tool ? 'sel' : ''}" title="${name} (${key})">${icon}<span class="k">${key}</span></button>`).join('')
+    + `<span class="sep"></span><label class="inline" title="S: all frames, ${COLS} a row, as a tile sheet; or one frame"><input type="checkbox" id="g-sheet"> sheet</label>`;
   $('t-filled').textContent = ui.filled ? '■ filled' : '▭ outline';
-  $('g-pix').checked = ui.grid; $('g-tile').checked = ui.tileGrid; $('g-onion').checked = ui.onion;
+  $('g-pix').checked = ui.grid; $('g-tile').checked = ui.tileGrid; $('g-onion').checked = ui.onion; $('g-sheet').checked = ui.sheet;
 }
 $('tools').addEventListener('click', (e) => { const b = e.target.closest('button[data-t]'); if (b) setTool(b.dataset.t); });
 $('t-filled').addEventListener('click', () => { ui.filled = !ui.filled; renderTools(); });
@@ -938,6 +935,13 @@ $('z-fit').addEventListener('click', () => { ui.zoom = 0; renderCanvas(); });
 $('g-pix').addEventListener('change', (e) => { ui.grid = e.target.checked; requestRender(); });
 $('g-tile').addEventListener('change', (e) => { ui.tileGrid = e.target.checked; requestRender(); });
 $('g-onion').addEventListener('change', (e) => { ui.onion = e.target.checked; requestRender(); });
+$('tools').addEventListener('change', (e) => { if (e.target.id === 'g-sheet') setSheet(e.target.checked); });
+// All frames as a sheet, or one frame.
+function setSheet(on) {
+  commitFloat(); sel = null;
+  ui.sheet = on; ui.zoom = 0;
+  renderTools(); renderStrip(); renderUsed(); requestRender(); store();
+}
 
 function drawPixels(cv, buf, w, h, fmt, bank) {
   if (cv.width !== w) cv.width = w;
@@ -960,36 +964,38 @@ function renderStrip() {
   const el = $('strip'), a = asset();
   const oldList = el.querySelector('.entries'), listTop = oldList ? oldList.scrollTop : 0;
   el.classList.remove('anim');
-  if (ui.kind === 'tileset' && a) {
-    const t = ui.tile;
-    el.innerHTML = `<div class="anim-ed"><div class="help">Tile <b>${t}</b> of ${a.tiles.length} (${a.size} × ${a.size}${t === 0 ? ', never drawn' : ''}).
-      Click a tile in the sheet to make it current; flips, turns and shifts without a selection work on it.
-      The sheet shows ${COLS} tiles a row, as an exported PNG does.
-      <div class="row"><button data-s="tprev" title="←">◀ Previous</button><button data-s="tnext" title="→">Next ▶</button><button data-s="tadd">Add a tile</button></div></div>
-      <canvas id="tile-big" class="px"></canvas></div>`;
-    const cv = $('tile-big');
-    drawPixels(cv, a.tiles[t], a.size, a.size, a.format, S.bankColours(P, a.bank));
-    cv.style.width = cv.style.height = '128px';
-    return;
-  }
-  if (ui.kind === 'sprite' && a) {
-    el.innerHTML = `<div class="row"><button data-s="fadd" title="An empty frame after this one">Add frame</button><button data-s="fdup">Duplicate</button><button data-s="fdel">Delete</button>
+  if (ui.kind === 'image' && a) {
+    const f = clamp(ui.frame, 0, a.frames.length - 1), ts = S.tileSizeOf(a);
+    const buttons = `<div class="row"><button data-s="fadd" title="An empty frame after this one">Add frame</button><button data-s="fdup">Duplicate</button><button data-s="fdel">Delete</button>
       <button data-s="fleft" title="Move left (animations follow)">◀ Move</button><button data-s="fright" title="Move right">Move ▶</button>
-      <span class="mono">frame ${ui.frame} of ${a.frames.length} · , and . step</span></div><div class="thumbs" id="thumbs"></div>`;
-    const bank = S.bankColours(P, a.bank);
-    $('thumbs').innerHTML = a.frames.map((_, i) => `<div class="thumb${i === ui.frame ? ' sel' : ''}" data-k="${i}"><canvas class="px"></canvas>${i}</div>`).join('');
+      <span class="mono">frame ${f} of ${a.frames.length}${ts && f === 0 ? ' · the empty tile, when used as tiles' : ''} · , and . step</span></div>`;
+    if (ui.sheet) {
+      el.innerHTML = `<div class="anim-ed"><div class="help">${buttons}
+        Click a frame in the sheet to make it current; flips, turns and shifts without a selection work on it.
+        The sheet shows ${COLS} frames a row, as an exported PNG does${ts ? ', so frame n is tile n' : ''}.</div>
+        <canvas id="tile-big" class="px"></canvas></div>`;
+      const cv = $('tile-big'), sc = Math.max(1, Math.floor(128 / Math.max(a.w, a.h)));
+      drawPixels(cv, a.frames[f], a.w, a.h, a.format, S.bankColours(P, a.bank));
+      cv.style.width = a.w * sc + 'px'; cv.style.height = a.h * sc + 'px';
+      return;
+    }
+    el.innerHTML = `${buttons}<div class="thumbs" id="thumbs"></div>`;
+    const bank = S.bankColours(P, a.bank), shown = a.frames.slice(0, 512);
+    $('thumbs').innerHTML = shown.map((_, i) => `<div class="thumb${i === f ? ' sel' : ''}" data-k="${i}"><canvas class="px"></canvas>${i}</div>`).join('');
     $('thumbs').querySelectorAll('canvas').forEach((cv, i) => drawPixels(cv, a.frames[i], a.w, a.h, a.format, bank));
     return;
   }
   const an = curAnim();
   if (an && a) {
-    const opts = (f) => a.frames.map((_, i) => `<option value="${i}"${i === f ? ' selected' : ''}>frame ${i}</option>`).join('');
+    // An image can hold 65535 frames, too many for a list: past 256 an entry takes the frame as a number.
+    const pick = (en) => (a.frames.length > 256 ? `frame <input type="number" data-e="frame" min="0" max="${a.frames.length - 1}" value="${en.frame}">`
+      : `<select data-e="frame">${a.frames.map((_, i) => `<option value="${i}"${i === en.frame ? ' selected' : ''}>frame ${i}</option>`).join('')}</select>`);
     el.classList.add('anim');
     el.innerHTML = `<div class="anim-ed"><div class="anim-list">
-      <div class="row"><button data-s="eadd" title="An entry after this one, showing the same frame">Add entry</button><button data-s="edel">Delete</button>
+      <div class="row"><button data-s="eadd" title="An entry after this one, showing the ${an.tile ? 'next frame' : 'same frame'}">Add entry</button><button data-s="edel">Delete</button>
         <button data-s="eup">↑</button><button data-s="edown">↓</button><span class="mono">ticks are 1/60 s</span></div>
       <div class="entries">${an.entries.map((en, k) => `<div class="entry${k === ui.entry ? ' sel' : ''}" data-k="${k}"><span class="n">${k}</span>
-        <select data-e="frame">${opts(en.frame)}</select><input type="number" data-e="ticks" min="1" max="65535" value="${en.ticks}"> <span class="ms">ticks · ${Math.round(en.ticks * 1000 / 60)} ms</span></div>`).join('')}</div></div>
+        ${pick(en)}<input type="number" data-e="ticks" min="1" max="65535" value="${en.ticks}"> <span class="ms">ticks · ${Math.round(en.ticks * 1000 / 60)} ms</span></div>`).join('')}</div></div>
       <div class="preview"><canvas id="pv" class="px"></canvas><div class="row"><button data-s="play" id="pv-play" title="Space"></button><button data-s="restart">⏮ Start</button></div>
         <div class="mono" id="pv-info"></div></div></div>`;
     const list = el.querySelector('.entries');
@@ -1003,9 +1009,9 @@ function renderStrip() {
 }
 $('strip').addEventListener('click', async (e) => {
   const th = e.target.closest('.thumb[data-k]');
-  if (th) { commitFloat(); sel = null; ui.frame = +th.dataset.k; renderStrip(); renderUsed(); requestRender(); return; }
+  if (th) { commitFloat(); sel = null; ui.frame = +th.dataset.k; renderStrip(); renderProps(); renderUsed(); requestRender(); return; }
   const en = e.target.closest('.entry[data-k]');
-  if (en && !e.target.closest('select, input')) { commitFloat(); sel = null; ui.entry = +en.dataset.k; renderStrip(); requestRender(); return; }
+  if (en && !e.target.closest('select, input')) { commitFloat(); sel = null; ui.entry = +en.dataset.k; entryFrame(); renderStrip(); requestRender(); return; }
   if (en) ui.entry = +en.dataset.k;
   const b = e.target.closest('button[data-s]');
   if (b) stripAction(b.dataset.s);
@@ -1015,41 +1021,36 @@ $('strip').addEventListener('change', (e) => {
   if (!en || !an) return;
   const k = +en.dataset.k, f = e.target.dataset.e;
   snapshot();
-  if (f === 'frame') an.entries[k].frame = +e.target.value;
+  if (f === 'frame') an.entries[k].frame = clamp(+e.target.value | 0, 0, P.images[an.image].frames.length - 1);
   else an.entries[k].ticks = clamp(+e.target.value | 0, 1, 65535);
-  ui.entry = k;
+  ui.entry = k; entryFrame();
   changed(); renderStrip(); renderLists(); requestRender();
 });
 function stripAction(s) {
   commitFloat(); sel = null;
-  const a = asset(), an = curAnim();
-  if (s === 'tprev' || s === 'tnext') { ui.tile = clamp(ui.tile + (s === 'tprev' ? -1 : 1), 0, a.tiles.length - 1); renderStrip(); return requestRender(); }
-  if (s === 'tadd') {
-    if (a.tiles.length >= S.MAX_TILES) return status('A tile set holds 65536 tiles at most.', true);
-    snapshot(); a.tiles.push(new Uint32Array(a.size * a.size).fill(T[a.format])); ui.tile = a.tiles.length - 1;
-    changed(); return renderAll();
-  }
-  const sp = spriteNo();
+  const a = asset(), an = curAnim(), im = imageNo();
   if (s.startsWith('f')) {
-    const i = ui.frame, n = a.frames.length;
-    if ((s === 'fadd' || s === 'fdup') && n >= S.MAX_FRAMES) return status('A sprite has 65535 frames at most.', true);
+    const i = clamp(ui.frame, 0, a.frames.length - 1), n = a.frames.length;
+    if ((s === 'fadd' || s === 'fdup') && n >= S.MAX_FRAMES) return status('An image has 65535 frames at most.', true);
     snapshot();
-    let order = null;
     if (s === 'fadd' || s === 'fdup') {
       a.frames.splice(i + 1, 0, s === 'fadd' ? new Uint32Array(a.w * a.h).fill(T[a.format]) : a.frames[i].slice());
-      for (const x of P.anims) if (x.sprite === sp) for (const e of x.entries) if (e.frame > i) e.frame++;
+      S.remapFrames(P, im, S.insertMap(i + 1));
       ui.frame = i + 1;
-    } else if (s === 'fdel') {
-      if (n < 2) { undoStack.pop(); return status('A sprite keeps at least one frame.', true); }
-      order = a.frames.map((_, k) => k).filter((k) => k !== i);
-      ui.frame = Math.max(0, i - 1);
     } else {
-      const to = s === 'fleft' ? i - 1 : i + 1;
-      if (to < 0 || to >= n) { undoStack.pop(); return; }
-      order = S.moveOrder(n, i, to);
-      ui.frame = to;
+      let order;
+      if (s === 'fdel') {
+        if (n < 2) { undoStack.pop(); return status('An image keeps at least one frame.', true); }
+        order = a.frames.map((_, k) => k).filter((k) => k !== i);
+        ui.frame = Math.max(0, i - 1);
+      } else {
+        const to = s === 'fleft' ? i - 1 : i + 1;
+        if (to < 0 || to >= n) { undoStack.pop(); return; }
+        order = S.moveOrder(n, i, to);
+        ui.frame = to;
+      }
+      a.frames = S.applyOrder(a.frames, order); S.remapFrames(P, im, order);
     }
-    if (order) { a.frames = S.applyOrder(a.frames, order); S.remapFrames(P, sp, order); }
     changed(); return renderAll();
   }
   if (!an) return;
@@ -1058,14 +1059,17 @@ function stripAction(s) {
   const k = ui.entry;
   if (s === 'eadd') {
     if (an.entries.length >= S.MAX_ENTRIES) return status('An animation has 1024 entries at most.', true);
-    snapshot(); an.entries.splice(k + 1, 0, { frame: an.entries[k] ? an.entries[k].frame : 0, ticks: an.entries[k] ? an.entries[k].ticks : 8 }); ui.entry = k + 1;
+    const cur = an.entries[k], ticks = cur ? cur.ticks : 8, f = cur ? cur.frame : 0;
+    snapshot();
+    an.entries.splice(k + 1, 0, { frame: an.tile ? Math.min(f + 1, a.frames.length - 1) : f, ticks });
+    ui.entry = k + 1; entryFrame();
   } else if (s === 'edel') {
     if (an.entries.length < 2) return status('An animation keeps at least one entry.', true);
-    snapshot(); an.entries.splice(k, 1); ui.entry = Math.max(0, k - 1);
+    snapshot(); an.entries.splice(k, 1); ui.entry = Math.max(0, k - 1); entryFrame();
   } else {
     const to = s === 'eup' ? k - 1 : k + 1;
     if (to < 0 || to >= an.entries.length) return;
-    snapshot(); an.entries = S.applyOrder(an.entries, S.moveOrder(an.entries.length, k, to)); ui.entry = to;
+    snapshot(); an.entries = S.applyOrder(an.entries, S.moveOrder(an.entries.length, k, to)); ui.entry = to; entryFrame();
   }
   changed(); renderAll();
 }
@@ -1077,20 +1081,18 @@ function pvKick() { if (!pv.raf) pv.raf = requestAnimationFrame(pvFrame); }
 function pvFrame(now) {
   pv.raf = 0;
   const an = curAnim(), cv = $('pv');
-  if (!an || !cv) return;
-  const s = P.sprites[an.sprite];
-  if (!s) return;
+  if (!an || !cv || !asset()) return;
   if (pv.run) pv.tick = Math.floor((now - pv.start) * 60 / 1000);
-  const { entry, done } = S.animEntryAt(an, pv.tick), f = an.entries[entry].frame;
-  const key = `${version}:${an.sprite}:${f}`;
+  const pic = S.animPicture(P, an, pv.tick), { entry, done } = pic, s = pic.asset, shown = pic.frame;
+  const key = `${version}:${ui.index}:${shown}`;
   if (key !== pv.key) {
     pv.key = key;
-    drawPixels(cv, s.frames[f], s.w, s.h, s.format, S.bankColours(P, s.bank));
+    drawPixels(cv, pic.buf, pic.w, pic.h, s.format, S.bankColours(P, s.bank));
     // At most 88 px high, so the picture, its buttons and the tick line fit the strip unscrolled.
-    const fit = Math.min(160 / s.w, 88 / s.h), scale = fit >= 1 ? Math.floor(fit) : fit;
-    cv.style.width = s.w * scale + 'px'; cv.style.height = s.h * scale + 'px';
+    const fit = Math.min(160 / pic.w, 88 / pic.h), scale = fit >= 1 ? Math.floor(fit) : fit;
+    cv.style.width = pic.w * scale + 'px'; cv.style.height = pic.h * scale + 'px';
   }
-  $('pv-info').textContent = `tick ${pv.tick} · entry ${entry} · frame ${f}${done ? ' · stopped' : ''}`;
+  $('pv-info').textContent = `tick ${pv.tick} · entry ${entry} · frame ${shown}${done ? ' · stopped' : ''}`;
   $('pv-play').textContent = pv.run ? '❚❚ Pause' : '▶ Play';
   if (pv.run && !done) pvKick();
   else if (done) pv.run = false, $('pv-play').textContent = '▶ Play';
@@ -1111,8 +1113,8 @@ function ask(title, text, { ok = 'OK', check = null } = {}) {
 $('a-ok').onclick = () => $('ask').close('ok');
 $('a-cancel').onclick = () => $('ask').close();
 
-// Import a picture: its tiles or frames into this asset, or a new one.
-// The preview shows the cut: one box per tile or frame, numbered in import order.
+// Import a picture: its frames into this image, or a new one.
+// The preview shows the cut: one box per frame, numbered as the frames will be.
 let importing = null;
 function openImport(pic, name) {
   importing = { pic, name };
@@ -1120,14 +1122,13 @@ function openImport(pic, name) {
   const [gw, gh] = importing.guess = S.guessFrame(pic.width, pic.height);
   $('i-what').textContent = `${name}: ${pic.width} × ${pic.height} pixels${pic.palette ? `, a palette PNG of ${pic.palette.length} colours` : ''}.`;
   const t = [];
-  if (ui.kind === 'tileset' && a) t.push(['tiles-add', `tile set "${a.name}": add its tiles`], ['tiles-replace', `tile set "${a.name}": replace tiles 1 on`]);
-  if (ui.kind !== 'tileset' && a) t.push(['sprite-add', `sprite "${a.name}" (${a.w} × ${a.h}): add frames`], ['sprite-replace', `sprite "${a.name}" (${a.w} × ${a.h}): replace its frames`]);
-  t.push(['sprite-new', `a new sprite "${base}"`], ['tiles-new', `a new tile set "${base}"`]);
+  if (a) t.push(['add', `image "${a.name}" (${a.w} × ${a.h}): add frames`], ['replace', `image "${a.name}" (${a.w} × ${a.h}): replace its frames`]);
+  t.push(['new', `a new image "${base}"`]);
   $('i-target').innerHTML = t.map(([v, n]) => `<option value="${v}">${esc(n)}</option>`).join('');
-  // Into the selected sprite only when the picture fits its size; otherwise a new sprite of the guessed size.
-  if (ui.kind !== 'tileset' && a && (a.w !== gw || a.h !== gh)) $('i-target').value = 'sprite-new';
+  // Into the selected image when the picture fits its frame size or it is tiles; otherwise a new image of the guessed size.
+  if (!a || ((a.w !== gw || a.h !== gh) && !S.tileSizeOf(a))) $('i-target').value = 'new';
   $('i-fw').value = gw; $('i-fh').value = gh;
-  $('i-size').value = a && a.tiles ? a.size : 8;
+  $('i-empty').checked = false;
   $('i-format').value = a ? a.format : IDX;
   const cv = $('i-prev');
   drawPixels(cv, Uint32Array.from(pic.argb), pic.width, pic.height, S.VFMT_ARGB8888, null);
@@ -1137,22 +1138,26 @@ function openImport(pic, name) {
   importOptions();
   $('import').showModal();
 }
-// The piece size and the pieces across and down for the current choices.
+// The frame size and the frames across and down for the current choices.
 function importCut() {
-  const { pic } = importing, tg = $('i-target').value, isNew = tg.endsWith('new'), a = asset();
-  if (tg.startsWith('tiles')) { const n = isNew ? +$('i-size').value : a.size; return { tiles: true, w: n, h: n }; }
-  const w = tg === 'sprite-new' ? clamp(+$('i-fw').value | 0, 1, 256) : a.w;
-  const h = tg === 'sprite-new' ? clamp(+$('i-fh').value | 0, 1, 256) : a.h;
-  return { tiles: false, w, h, nx: Math.ceil(pic.width / w), ny: Math.ceil(pic.height / h) };
+  const { pic } = importing, isNew = $('i-target').value === 'new', a = asset();
+  const w = isNew ? clamp(+$('i-fw').value | 0, 1, 256) : a.w;
+  const h = isNew ? clamp(+$('i-fh').value | 0, 1, 256) : a.h;
+  return { w, h, nx: Math.ceil(pic.width / w), ny: Math.ceil(pic.height / h) };
+}
+// Frame 0 left empty, for the empty tile of a tile map: a choice for a new image or a replace,
+// ticked at first when the frames are 8 x 8 or 16 x 16.
+function importEmptyGuess() {
+  const tg = $('i-target').value, c = importCut(), a = asset();
+  $('i-empty').checked = tg !== 'add' && c.w === c.h && (c.w === 8 || c.w === 16) && (tg === 'new' || !!S.tileSizeOf(a));
 }
 function importOptions() {
-  const tg = $('i-target').value, isNew = tg.endsWith('new'), tiles = tg.startsWith('tiles'), a = asset();
+  const tg = $('i-target').value, isNew = tg === 'new', a = asset();
   const fmt = isNew ? +$('i-format').value : a.format;
-  for (const el of document.querySelectorAll('#import .r-tiles')) el.hidden = !tiles;
-  for (const el of document.querySelectorAll('#import .r-frames')) el.hidden = tiles;
-  $('i-size').disabled = !(tiles && isNew);
-  $('i-fw').disabled = $('i-fh').disabled = $('i-nx').disabled = $('i-ny').disabled = tg !== 'sprite-new';
+  $('i-fw').disabled = $('i-fh').disabled = $('i-nx').disabled = $('i-ny').disabled = !isNew;
   $('i-format').disabled = !isNew;
+  $('i-empty').disabled = tg === 'add';
+  importEmptyGuess();
   const bankNo = isNew ? firstBank() : a.bank;
   const room = P.banks.length === 0 || P.palFirst + P.banks.length < 16;
   const was = $('i-colours').value;
@@ -1166,10 +1171,11 @@ function importOptions() {
 }
 // The cut drawn over the picture, and in words.
 function importPreview() {
-  const { pic, z, guess } = importing, c = importCut(), tg = $('i-target').value;
-  if (!c.tiles && tg !== 'sprite-new') { $('i-fw').value = c.w; $('i-fh').value = c.h; }
-  const nx = Math.ceil(pic.width / c.w), ny = Math.ceil(pic.height / c.h), n = nx * ny;
-  if (!c.tiles) { $('i-nx').value = nx; $('i-ny').value = ny; }
+  const { pic, z, guess } = importing, c = importCut(), tg = $('i-target').value, a = asset();
+  if (tg !== 'new') { $('i-fw').value = c.w; $('i-fh').value = c.h; }
+  const nx = c.nx, ny = c.ny, n = nx * ny;
+  $('i-nx').value = nx; $('i-ny').value = ny;
+  const first = tg === 'add' ? a.frames.length : $('i-empty').checked ? 1 : 0;
   const cv = $('i-grid'), W = Math.round(pic.width * z), H = Math.round(pic.height * z), dpr = window.devicePixelRatio || 1;
   cv.width = W * dpr; cv.height = H * dpr; cv.style.width = W + 'px'; cv.style.height = H + 'px';
   const g = cv.getContext('2d'), css = getComputedStyle(document.documentElement);
@@ -1183,63 +1189,62 @@ function importPreview() {
   if (n <= 400 && bw >= 24 && bh >= 14) {
     g.font = `${Math.min(12, Math.floor(bh / 2))}px ui-monospace, Menlo, monospace`; g.textBaseline = 'top';
     for (let k = 0; k < n; k++) {
-      const x = (k % nx) * bw + 2, y = Math.floor(k / nx) * bh + 2, label = String(k + (tg === 'tiles-replace' ? 1 : 0));
+      const x = (k % nx) * bw + 2, y = Math.floor(k / nx) * bh + 2, label = String(k + first);
       g.fillStyle = 'rgba(7,4,15,0.75)'; g.fillRect(x, y, g.measureText(label).width + 4, Math.min(12, Math.floor(bh / 2)) + 2);
       g.fillStyle = css.getPropertyValue('--cur').trim(); g.fillText(label, x + 2, y + 1);
     }
   }
-  const what = c.tiles ? 'tile' : 'frame', plural = n === 1 ? what : what + 's';
-  let line = `Cuts into ${n} ${plural} of ${c.w} × ${c.h}: ${nx} across × ${ny} down, numbered left to right, then top to bottom.`;
-  if (pic.width % c.w || pic.height % c.h) line += ` The picture is not a whole number of ${what}s, so the last ones are filled out with transparent pixels.`;
-  if (c.tiles && ($('i-skip').checked || $('i-dedupe').checked)) line += ' Empty or repeated tiles are then left out.';
-  if (!c.tiles && n > S.MAX_FRAMES) line += ` Only the first ${S.MAX_FRAMES} are kept.`;
+  let line = `Cuts into ${n} frame${n === 1 ? '' : 's'} of ${c.w} × ${c.h}: ${nx} across × ${ny} down, numbered left to right, then top to bottom.`;
+  if (pic.width % c.w || pic.height % c.h) line += ' The picture is not a whole number of frames, so the last ones are filled out with transparent pixels.';
+  if ($('i-empty').checked && tg !== 'add') line += ' Frame 0 is left empty before them.';
+  if ($('i-skip').checked || $('i-dedupe').checked) line += ' Empty or repeated frames are then left out.';
+  if (n > S.MAX_FRAMES) line += ` Only the first ${S.MAX_FRAMES} are kept.`;
   $('i-cut').textContent = line;
   const [gw, gh] = guess;
-  $('i-warn').textContent = !c.tiles && tg !== 'sprite-new' && (c.w !== gw || c.h !== gh)
-    ? `The sprite's frames are ${c.w} × ${c.h}, so that is the size the picture is cut into. The picture looks like ${gw} × ${gh} frames: choose "a new sprite" to keep that size.`
+  $('i-warn').textContent = tg !== 'new' && (c.w !== gw || c.h !== gh)
+    ? `The image's frames are ${c.w} × ${c.h}, so that is the size the picture is cut into. The picture looks like ${gw} × ${gh} frames: choose "a new image" to keep that size.`
     : '';
 }
 for (const id of ['i-target', 'i-format']) $(id).addEventListener('change', importOptions);
-for (const id of ['i-size', 'i-fw', 'i-fh', 'i-skip', 'i-dedupe']) $(id).addEventListener('input', importPreview);
+for (const id of ['i-fw', 'i-fh']) $(id).addEventListener('input', () => { importEmptyGuess(); importPreview(); });
+for (const id of ['i-empty', 'i-skip', 'i-dedupe']) $(id).addEventListener('input', importPreview);
 // Across and down set the frame size to fit the picture.
-$('i-nx').addEventListener('input', () => { const v = +$('i-nx').value | 0; if (v > 0) { $('i-fw').value = clamp(Math.ceil(importing.pic.width / v), 1, 256); importPreview(); } });
-$('i-ny').addEventListener('input', () => { const v = +$('i-ny').value | 0; if (v > 0) { $('i-fh').value = clamp(Math.ceil(importing.pic.height / v), 1, 256); importPreview(); } });
+$('i-nx').addEventListener('input', () => { const v = +$('i-nx').value | 0; if (v > 0) { $('i-fw').value = clamp(Math.ceil(importing.pic.width / v), 1, 256); importEmptyGuess(); importPreview(); } });
+$('i-ny').addEventListener('input', () => { const v = +$('i-ny').value | 0; if (v > 0) { $('i-fh').value = clamp(Math.ceil(importing.pic.height / v), 1, 256); importEmptyGuess(); importPreview(); } });
 $('i-cancel').onclick = () => $('import').close();
 $('i-ok').onclick = () => {
-  const { pic, name } = importing, tg = $('i-target').value, isNew = tg.endsWith('new'), tiles = tg.startsWith('tiles');
+  const { pic, name } = importing, tg = $('i-target').value, isNew = tg === 'new';
   const a = isNew ? null : asset();
-  const o = { into: tiles ? 'tileSet' : 'sprite', index: isNew ? null : (tiles ? P.tilesets : P.sprites).indexOf(a), replace: tg.endsWith('replace'),
-    frameWidth: clamp(+$('i-fw').value | 0, 1, 256), frameHeight: clamp(+$('i-fh').value | 0, 1, 256), tileSize: +$('i-size').value,
+  const o = { index: isNew ? null : imageNo(), replace: tg === 'replace',
+    frameWidth: clamp(+$('i-fw').value | 0, 1, 256), frameHeight: clamp(+$('i-fh').value | 0, 1, 256),
     format: isNew ? +$('i-format').value : a.format, colours: $('i-colours').value || 'new', bank: firstBank(),
-    dither: $('i-dither').checked, skipEmpty: $('i-skip').checked, dedupe: $('i-dedupe').checked, name };
+    dither: $('i-dither').checked, skipEmpty: $('i-skip').checked, dedupe: $('i-dedupe').checked,
+    emptyFirst: tg !== 'add' && $('i-empty').checked, name };
   let r;
   try { r = minoarc.change(() => S.importPicture(P, pic, o)); } catch (e) { return status(`Cannot import ${name}: ${e.message}`, true); }
   $('import').close();
-  if (tiles) { ui.kind = 'tileset'; ui.index = r.index; ui.tile = 1; }
-  else if (ui.kind !== 'anim' || isNew) { ui.kind = 'sprite'; ui.index = r.index; ui.frame = 0; }
+  if (ui.kind !== 'anim' || isNew) { ui.kind = 'image'; ui.index = r.index; ui.frame = 0; ui.entry = 0; if (isNew) ui.sheet = sheetFirst(P.images[r.index]); }
   if (r.bank !== null) ui.bankView = r.bank;
   ui.zoom = 0; sel = null;
   fix(); renderAll();
-  const what = tiles ? (r.added === 1 ? 'tile' : 'tiles') : (r.added === 1 ? 'frame' : 'frames');
-  status(`Imported ${r.added} ${what} from ${name} into "${r.name}".${r.kept ? ` Only the first ${r.kept} were kept.` : ''}`, !!r.kept);
+  status(`Imported ${r.added} frame${r.added === 1 ? '' : 's'} from ${name} into "${r.name}".${r.kept ? ` Only the first ${r.kept} were kept.` : ''}`, !!r.kept);
 };
 
 // Export: sheets as PNG and the raw bytes the video driver reads.
 function openExport() {
-  const a = asset(), what = ui.kind === 'tileset' ? 'tile set' : 'sprite';
-  $('x-what').textContent = a ? `The ${what} "${a.name}" (${S.FORMAT_NAMES[a.format]}).` : 'Nothing selected.';
-  $('x-sheet').disabled = $('x-raw').disabled = !a;
-  $('x-frame').disabled = !a || !a.frames;
+  const a = asset();
+  $('x-what').textContent = a ? `The image "${a.name}" (${a.w} × ${a.h}, ${a.frames.length} frame${a.frames.length === 1 ? '' : 's'}, ${S.FORMAT_NAMES[a.format]}).` : 'Nothing selected.';
+  $('x-sheet').disabled = $('x-raw').disabled = $('x-frame').disabled = !a;
   $('x-pal').disabled = !P.banks.length;
-  $('x-sheet-t').textContent = a && a.tiles ? `All ${a.tiles.length} tiles, ${COLS} a row, tile 0 included.` : 'The frames side by side.';
+  $('x-sheet-t').textContent = a ? `All ${a.frames.length} frames, ${COLS} a row, frame 0 included${S.tileSizeOf(a) ? ' (the usual tile sheet)' : ''}.` : '';
   $('x-sheet-t').textContent += a && a.format === IDX ? ' A palette PNG of its bank: importing it again keeps its colour numbers.' : '';
-  $('x-raw-t').textContent = a && a.tiles ? 'The tiles exactly as a TILE chunk holds them, for TileLayer.tiles_offset.' : 'The frames exactly as a SPRT chunk holds them; frame n at n × w × h × bytes per pixel.';
+  $('x-raw-t').textContent = 'The frames exactly as a PIXL chunk holds them, frame n at n × w × h × bytes per pixel: for TileLayer.tiles_offset or Sprite.image_offset.';
   $('export').showModal();
 }
 const fileBase = (s) => (s || 'graphics').replace(/[^\w\- ]+/g, '').trim().replace(/ +/g, '_') || 'graphics';
-$('x-sheet').onclick = () => { const a = asset(); saveBytes(S.sheetPng(P, a, a.tiles ? S.tileSheet(a) : S.frameSheet(a)), fileBase(a.name) + '.png', 'PNG picture', '.png'); };
+$('x-sheet').onclick = () => { const a = asset(); saveBytes(S.sheetPng(P, a, S.frameSheet(a)), fileBase(a.name) + '.png', 'PNG picture', '.png'); };
 $('x-frame').onclick = () => { const a = asset(), f = clamp(frameNo(), 0, a.frames.length - 1); saveBytes(S.sheetPng(P, a, { w: a.w, h: a.h, buf: a.frames[f] }), `${fileBase(a.name)}-${f}.png`, 'PNG picture', '.png'); };
-$('x-raw').onclick = () => { const a = asset(); saveBytes(a.tiles ? S.tilesetBytes(a) : S.spriteBytes(a), fileBase(a.name) + '.bin', 'Raw pixels', '.bin'); };
+$('x-raw').onclick = () => { const a = asset(); saveBytes(S.imageBytes(a), fileBase(a.name) + '.bin', 'Raw pixels', '.bin'); };
 $('x-pal').onclick = () => saveBytes(S.paletteBytes(P), 'palettes.bin', 'Raw palettes', '.bin');
 $('x-close').onclick = () => $('export').close();
 
@@ -1251,52 +1256,59 @@ const KEYS = [
   ['left / right button', 'draw with the primary / secondary colour; the eyedropper sets the one of its button'],
   ['X', 'swap the primary and secondary colours'],
   ['[  ]', 'the previous / next colour of the palette as primary'],
-  ['Shift+H  Shift+V', 'flip the selection (or this tile or frame) horizontally / vertically'],
+  ['Shift+H  Shift+V', 'flip the selection (or this frame) horizontally / vertically'],
   ['Shift+R', 'turn it a quarter clockwise'],
   ['Shift+arrows', 'shift it one pixel, wrapping round'],
-  ['arrows', 'move the selection a pixel; without one, the previous / next frame or tile'],
+  ['arrows', 'move the selection a pixel; without one, the previous / next frame (up and down a row in a sheet)'],
   [', .', 'the previous / next frame (or animation entry)'],
-  ['Ctrl/Cmd+C X V', 'copy, cut, paste: the selection, or this tile or frame; paste works across tiles, frames and assets, converting colours'],
+  ['Ctrl/Cmd+C X V', 'copy, cut, paste: the selection, or this frame; paste works across frames and images, converting colours'],
   ['Ctrl/Cmd+A  Ctrl/Cmd+D', 'select all, deselect'],
   ['Enter  Escape', 'put a moved or pasted selection down; Escape also deselects'],
   ['Delete', 'clear the selection to transparent'],
   ['Ctrl/Cmd+Z', 'undo every kind of change; Ctrl/Cmd+Shift+Z or Ctrl+Y redo'],
   ['+  −  0', 'zoom in, out, to fit; Ctrl/Cmd+wheel zooms at the mouse, middle button drags'],
   ['Shift+G  Shift+T  N', 'pixel grid, tile grid, onion skin'],
+  ['S', 'all frames as a sheet, or one frame'],
   ['Space', 'play / pause the animation preview'],
   ['Ctrl/Cmd+S  Shift+S  O', 'save, save as, open'],
   ['F1', 'this help']];
 const HELP_TABS = {
   Drawing: () => `
-    <p>The centre shows the selected sprite frame, or the selected tile set as a sheet of ${COLS} tiles a row. Draw with the
-      left mouse button in the primary colour and the right in the secondary; the eraser draws transparent pixels.
-      In a tile set, the tile you click becomes the current one (cyan); <b>tile 0</b> is stored but never drawn by the console,
-      so it is hatched and cannot be drawn on.</p>
+    <p>The centre shows a frame of the selected image, or with <b>sheet</b> (<kbd>S</kbd>) all its frames, ${COLS} a row, as a tile
+      sheet. Draw with the left mouse button in the primary colour and the right in the secondary; the eraser draws transparent pixels.
+      In a sheet, the frame you click becomes the current one (cyan).</p>
     <p><b>Select</b> (<kbd>M</kbd>) drags out a rectangle. Dragging inside it lifts the pixels and moves them; copy, cut and paste
-      work on it, and paste works into another tile, frame or asset (colours converted to its format and bank). Transparent pixels of a
-      moved or pasted part leave what is under them. Flips, turns and shifts work on the selection, or without one on the current tile
-      or the whole frame. The <b>hot spot</b> tool (<kbd>H</kbd>) sets a sprite's origin, shown as a cyan cross.</p>
+      work on it, and paste works into another frame or image (colours converted to its format and bank). Transparent pixels of a
+      moved or pasted part leave what is under them. Flips, turns and shifts work on the selection, or without one on the current
+      frame. The <b>hot spot</b> tool (<kbd>H</kbd>) sets an image's origin, shown as a cyan cross.</p>
     <p><b>Onion skin</b> shows the previous frame faintly under the transparent pixels of this one.</p>
     <h4>Keys</h4><dl>${KEYS.map(([k, d]) => `<dt>${esc(k)}</dt><dd>${esc(d)}</dd>`).join('')}</dl>`,
-  'Colours and assets': () => `
+  'Colours and images': () => `
     <p><b>Pixel formats</b> are the console's: <b>INDEXED8</b> stores a colour number per pixel (0 is always transparent) and
       draws with one of 16 palette banks of 256 ARGB colours; <b>RGB565</b> stores 16-bit colour (5 bits red, 6 green, 5 blue)
       with magenta <code>0xF81F</code> transparent; <b>ARGB8888</b> stores 32-bit colour with alpha, 0 transparent. Changing an
-      asset's format converts its pixels (to INDEXED8 by the nearest colours of the bank, dithered if you like).</p>
+      image's format converts its pixels (to INDEXED8 by the nearest colours of the bank, dithered if you like).</p>
     <p><b>Palette banks</b>: the file holds banks from a first number on (usually 0). Click a colour in the palette to draw with it,
-      edit it below the palette (hex, RGB and alpha). An INDEXED8 tile set or sprite draws with its own bank (its properties);
+      edit it below the palette (hex, RGB and alpha). An INDEXED8 image draws with its own bank (its properties);
       giving it another bank recolours it without changing its pixels.</p>
-    <p><b>Tile sets</b> have 8 × 8 or 16 × 16 tiles, 1 to 65536 including tile 0. Changing the tile size joins tiles four by four,
-      or cuts each into four. <b>Deduplicate</b> leaves out tiles equal to an earlier one (numbers after them change).</p>
-    <p><b>Sprites</b> are 1-256 pixels each way, with up to 65535 frames of that size; the strip below the canvas adds, copies,
-      deletes and moves frames, and animations keep showing the same pictures. <b>Animations</b> show a sprite's frames in entries,
-      each for a number of ticks (1/60 s), looping, ping-pong, or stopping on the last; the preview plays them at that speed.</p>
-    <p><b>Import PNG</b> cuts a picture into tiles or frames, left to right, then top to bottom; the preview draws the cut and numbers each piece. A strip of square frames is cut into squares; for frames of another size, set the frame size, or the frames across and down. Adding to a sprite cuts at the sprite's own size. Pieces go into the selected asset or a new one;
-      for INDEXED8 the colours are matched to a bank, or a new bank is made of the picture's own colours. A palette PNG of
+    <p><b>Images</b> are 1-256 pixels each way, with up to 65535 frames of that size; the strip below the canvas adds, copies,
+      deletes and moves frames, and animations keep showing the same pictures. Whether an image is a <b>sprite</b> or <b>tiles</b>
+      is the game's choice when it loads it: an 8 × 8 or 16 × 16 image can be used as tiles, frame n being tile n and frame 0 the
+      empty tile a tile map shows as nothing (▦ in the list marks such an image of several frames). Changing the tile size joins frames four by four, or cuts each into four.
+      <b>Deduplicate</b> leaves out frames equal to an earlier one (numbers after them change).</p>
+    <p><b>Animations</b> show an image's frames in entries, each for a number of ticks (1/60 s), looping, ping-pong, or stopping
+      on the last; the preview plays them at that speed. An animation that <b>animates a tile</b> is a tile animation, as water or
+      a torch: wherever a tile map places that tile, the game shows each entry's frame in turn. Add animation with a sheet shown
+      makes one of the current frame.</p>
+    <p><b>Import PNG</b> cuts a picture into frames, left to right, then top to bottom; the preview draws the cut and numbers each piece.
+      A strip of square frames is cut into squares; for frames of another size, set the frame size, or the frames across and down.
+      Adding to an image cuts at its own frame size. For tiles, frame 0 can be left empty, and empty or repeated frames left out.
+      For INDEXED8 the colours are matched to a bank, or a new bank is made of the picture's own colours. A palette PNG of
       the bank keeps its colour numbers exactly. <b>Export</b> writes sheets as PNG and the raw bytes a game copies to video memory.</p>`,
   Files: () => `
     <p>Graphics files are <b>.rgfx</b> files, the Minoarc graphics format (docs/graphics-format.md in the minoarc repository): the
-      palettes, tile sets, sprites and animations stored exactly as the video driver reads them, in the Minoarc chunk container.
+      palettes, images (sprites or tiles) and animations stored exactly as the video driver reads them, in the Minoarc chunk container.
+      Files of version 1, with separate tile sets and sprites, open as images and are saved as version 2.
       The editor keeps its own settings (tool, zoom, colours, what is selected) in a private chunk, <code>xSTD</code>, that other
       programs skip.</p>
     <p><b>Save</b> writes back to the file you opened where the browser allows it (Chrome, Edge); elsewhere it downloads the file.
@@ -1309,12 +1321,12 @@ const HELP_TABS = {
       conversions as Import and Export.</p>`,
   Scripting: () => `
     <p>Everything the editor does is also a function of <code>document.minoarc.pixel</code>, for scripts in the browser's console and for
-      AI agents: <code>await document.minoarc.pixel.addSprite({ width: 32, height: 32 })</code>. Each takes one object and returns plain JSON;
+      AI agents: <code>await document.minoarc.pixel.addImage({ width: 32, height: 32 })</code>. Each takes one object and returns plain JSON;
       bad input is refused with an error that names the field. A call that changes the graphics file is one undo step, so Undo takes it back.
       Numbers count from 0, sizes are pixels, times are ticks of 1/60 s; INDEXED8 pixels are colour numbers, the other formats
       <code>"#rrggbb"</code>, <code>"#rrggbbaa"</code> or <code>"transparent"</code>. docs/api.md in the pixel repository describes every field.</p>
     <p><b>Seeing the pictures:</b> <code>renderPng</code> returns a picture as data. An agent that sees the page only in screenshots
-      calls <code>showPreview</code> instead, which shows a sprite, a sheet or a playing animation in a window you can drag or close.</p>
+      calls <code>showPreview</code> instead, which shows a frame, a sheet or a playing animation in a window you can drag or close.</p>
     <p><b>MCP:</b> the pixel repository also has a local MCP server, <code>mcp/server.mjs</code>, with the same tools for Claude Code
       and other MCP clients, working on .rgfx files on disk (README, "Use with Claude Code").</p>
     <p><b>WebMCP:</b> ${minoarc.webmcp && minoarc.webmcp.form ? `${minoarc.webmcp.tools} tools are registered (${minoarc.webmcp.form}), so an AI agent in this browser can use them.`
@@ -1334,14 +1346,17 @@ $('h-tabs').onclick = (e) => { const b = e.target.closest('button'); if (b) { he
 // ---------------------------------------------------------------- files
 
 function editorState() {
-  return { v: 1, kind: ui.kind, index: ui.index, frame: ui.frame, tile: ui.tile, entry: ui.entry, bankView: ui.bankView, palPick: ui.palPick,
+  return { v: 2, kind: ui.kind, index: ui.index, frame: ui.frame, entry: ui.entry, sheet: ui.sheet, bankView: ui.bankView, palPick: ui.palPick,
     zoom: ui.zoom, grid: ui.grid, tileGrid: ui.tileGrid, onion: ui.onion, tool: ui.tool, filled: ui.filled, colors: ui.colors };
 }
+// The editor's state as saved; version 1 (tile sets and sprites) keeps only what still means the same.
 function applyEditor(st) {
-  if (!st || st.v !== 1) return;
-  for (const k of ['index', 'frame', 'tile', 'entry', 'bankView', 'palPick', 'zoom']) if (Number.isInteger(st[k]) && st[k] >= 0) ui[k] = st[k];
-  for (const k of ['grid', 'tileGrid', 'onion', 'filled']) if (typeof st[k] === 'boolean') ui[k] = st[k];
-  if (['tileset', 'sprite', 'anim'].includes(st.kind)) ui.kind = st.kind;
+  if (!st || (st.v !== 1 && st.v !== 2)) return;
+  const old = st.v === 1;
+  for (const k of old ? ['bankView', 'palPick', 'zoom'] : ['index', 'frame', 'entry', 'bankView', 'palPick', 'zoom']) if (Number.isInteger(st[k]) && st[k] >= 0) ui[k] = st[k];
+  for (const k of ['grid', 'tileGrid', 'onion', 'filled', ...(old ? [] : ['sheet'])]) if (typeof st[k] === 'boolean') ui[k] = st[k];
+  if (old) { ui.kind = 'image'; ui.index = 0; ui.frame = 0; ui.entry = 0; }
+  else if (['image', 'anim'].includes(st.kind)) ui.kind = st.kind;
   if (TOOLS.some((t) => t[0] === st.tool)) ui.tool = st.tool;
   if (Array.isArray(st.colors) && st.colors.length === 3 && st.colors.every((c) => Array.isArray(c) && c.length === 2 && c.every(Number.isInteger)))
     ui.colors = st.colors.map((c) => c.map((v) => v >>> 0));
@@ -1350,9 +1365,10 @@ function applyEditor(st) {
 function setGraphics(p, name, handle) {
   P = p; fileName = name; fileHandle = handle || null;
   undoStack = []; redoStack = []; fresh = new WeakSet(); sel = null; lastKey = null;
-  ui.zoom = 0;
+  ui.zoom = 0; ui.kind = 'image'; ui.index = 0; ui.frame = 0; ui.entry = 0; ui.sheet = false;
   applyEditor(p.editor);
   fix();
+  if (!(p.editor && p.editor.v === 2)) ui.sheet = ui.kind === 'image' && sheetFirst(asset());
   dirty = false; version++;
   renderAll();
   if (!loadingFile) store();
@@ -1371,7 +1387,7 @@ async function openBuffer(bytes, name, handle) {
   if (!project && dirty && !(await ask('Open another graphics file?', 'The changes to this one since it was last saved will be lost.', { ok: 'Open' }))) return;
   newFile();
   setGraphics(p, name, handle);
-  status(`Opened ${name}${project ? ` into ${project.name}` : ''}: ${p.tilesets.length} tile set${p.tilesets.length === 1 ? '' : 's'}, ${p.sprites.length} sprite${p.sprites.length === 1 ? '' : 's'}, ${p.anims.length} animation${p.anims.length === 1 ? '' : 's'}.`);
+  status(`Opened ${name}${project ? ` into ${project.name}` : ''}: ${p.images.length} image${p.images.length === 1 ? '' : 's'}, ${p.anims.length} animation${p.anims.length === 1 ? '' : 's'}.`);
 }
 async function openFile() {
   if (window.showOpenFilePicker) {
@@ -1556,7 +1572,7 @@ async function startProjects() {
     if (!rec) {
       file = { id: M.newId(), created: Date.now() };
       await storeNow();
-      status(asked ? `A new graphics file in ${project.name}: draw on the sprite, or pick the tile set on the left. F1 for help.`
+      status(asked ? `A new graphics file in ${project.name}: draw on the sprite image, or pick the tiles image on the left. F1 for help.`
         : `There is no graphics file ${id} in ${project.name}; started a new one.`, !asked);
     }
     M.listen(fromOtherTab);
@@ -1631,7 +1647,7 @@ $('new').onclick = async () => {
   if (!project && dirty && !(await ask('Start a new graphics file?', 'The changes to this one since it was last saved will be lost.', { ok: 'New graphics file' }))) return;
   newFile();
   setGraphics(S.newGraphics(), 'graphics.rgfx');
-  status(`A new graphics file${project ? ` in ${project.name}` : ''}: a 16 × 16 sprite and an 8 × 8 tile set, INDEXED8, with the default palette in bank 0.`);
+  status(`A new graphics file${project ? ` in ${project.name}` : ''}: a 16 × 16 image and an image of 8 × 8 tiles, INDEXED8, with the default palette in bank 0.`);
 };
 $('open').onclick = openFile;
 $('file').onchange = async (e) => { const f = e.target.files[0]; e.target.value = ''; if (f) openBuffer(new Uint8Array(await f.arrayBuffer()), f.name); };
@@ -1659,10 +1675,9 @@ matchMedia('(prefers-color-scheme: light)').addEventListener('change', () => { t
 function step(d) {
   commitFloat(); sel = null;
   const a = asset(), an = curAnim();
-  if (an) ui.entry = clamp(ui.entry + d, 0, an.entries.length - 1);
-  else if (a && a.tiles) ui.tile = clamp(ui.tile + d, 0, a.tiles.length - 1);
+  if (an) { ui.entry = clamp(ui.entry + d, 0, an.entries.length - 1); entryFrame(); }
   else if (a) ui.frame = clamp(ui.frame + d, 0, a.frames.length - 1);
-  renderStrip(); renderUsed(); requestRender();
+  renderStrip(); renderProps(); renderUsed(); requestRender();
 }
 document.addEventListener('keydown', (e) => {
   if (document.querySelector('dialog[open]')) return;          // the dialog has the keys
@@ -1691,7 +1706,7 @@ document.addEventListener('keydown', (e) => {
     const [dx, dy, op] = arrows[e.key];
     if (e.shiftKey) return transform(op);
     if (sel) { if (!sel.float) lift(); sel.x += dx; sel.y += dy; changed(); return requestRender(); }
-    return step(dx || dy * (ui.kind === 'tileset' ? COLS : 1));
+    return step(dx || dy * (ui.sheet ? COLS : 1));
   }
   if (e.shiftKey) {
     if (e.code === 'KeyH') return transform('flipH');
@@ -1706,6 +1721,7 @@ document.addEventListener('keydown', (e) => {
     case 'f': case 'F': ui.filled = !ui.filled; return renderTools();
     case 'x': case 'X': return swapColours();
     case 'n': case 'N': ui.onion = !ui.onion; renderTools(); return requestRender();
+    case 's': case 'S': return setSheet(!ui.sheet);
     case '+': case '=': return setZoom(ui.zoom + Math.max(1, Math.round(ui.zoom / 4)));
     case '-': case '_': return setZoom(ui.zoom - Math.max(1, Math.round(ui.zoom / 5)));
     case '0': ui.zoom = 0; return requestRender();
@@ -1740,7 +1756,7 @@ window.pixel = { get graphics() { return P; }, get geo() { return geo; }, ui, se
 
 // document.minoarc.pixel: the editor's tools (src/api.js) on this editor. Each change
 // is an undo step of the editor's own, saved in the browser and drawn at once.
-const KIND_API = { tileset: 'tileSet', sprite: 'sprite', anim: 'animation' }, KIND_UI = { tileSet: 'tileset', sprite: 'sprite', animation: 'anim' };
+const KIND_API = { image: 'image', anim: 'animation' }, KIND_UI = { image: 'image', animation: 'anim' };
 let redoKept = [], replacedFrom = null;
 const pageHost = {
   graphics: () => P,
@@ -1749,12 +1765,16 @@ const pageHost = {
     if (project) { replacedFrom = { file, fileName, fileHandle }; newFile(); fileName = 'graphics.rgfx'; fileHandle = null; }
     P = p; applyEditor(p.editor); ui.zoom = 0;
   },
-  selection: () => ({ kind: KIND_API[ui.kind], index: ui.index, frame: ui.frame, tile: ui.tile, entry: ui.entry, bank: ui.bankView }),
+  selection: () => ({ kind: KIND_API[ui.kind], index: ui.index, frame: ui.frame, entry: ui.entry, bank: ui.bankView }),
   select(s) {
     const kind = s.kind ? KIND_UI[s.kind] : ui.kind, index = s.index ?? (kind !== ui.kind ? 0 : ui.index), moved = kind !== ui.kind || index !== ui.index;
-    if (moved) { commitFloat(); sel = null; Object.assign(ui, { kind, index, frame: 0, entry: 0, tile: 1, zoom: 0 }); }
-    for (const k of ['frame', 'tile', 'entry']) if (s[k] !== undefined) ui[k] = s[k];
+    if (moved) {
+      commitFloat(); sel = null;
+      Object.assign(ui, { kind, index, frame: 0, entry: 0, zoom: 0, sheet: kind === 'anim' ? !!(P.anims[index] && P.anims[index].tile) : sheetFirst(P.images[index]) });
+    }
+    for (const k of ['frame', 'entry']) if (s[k] !== undefined) ui[k] = s[k];
     fix();
+    if (moved || s.entry !== undefined) entryFrame();
     if (s.bank !== undefined) ui.bankView = s.bank;
     else if (moved && asset() && asset().format === IDX) ui.bankView = asset().bank;
     if (moved && kind === 'anim') { pv.start = performance.now(); pv.run = true; }
@@ -1790,14 +1810,15 @@ const PAGE_RUNS = {
     renderColours(); store();
     return { format: S.FORMAT_NAMES[fmt], primary: S.pixelJson(fmt, c[0]), secondary: S.pixelJson(fmt, c[1]) };
   },
-  setView({ zoom, grid, tileGrid, onion }) {
+  setView({ zoom, sheet, grid, tileGrid, onion }) {
+    if (sheet !== undefined && sheet !== ui.sheet) { commitFloat(); sel = null; ui.sheet = sheet; ui.zoom = 0; renderStrip(); renderColours(); }
     if (grid !== undefined) ui.grid = grid;
     if (tileGrid !== undefined) ui.tileGrid = tileGrid;
     if (onion !== undefined) ui.onion = onion;
     renderTools();
     if (zoom === 0) { ui.zoom = 0; renderCanvas(); } else if (zoom !== undefined) setZoom(zoom); else renderCanvas();
     store();
-    return { zoom: ui.zoom, grid: ui.grid, tileGrid: ui.tileGrid, onion: ui.onion };
+    return { zoom: ui.zoom, sheet: ui.sheet, grid: ui.grid, tileGrid: ui.tileGrid, onion: ui.onion };
   },
   showPreview(input) { return showPreview(input); },
   captureView() {
@@ -1822,8 +1843,7 @@ const apv = { spec: null, key: '', start: 0, busy: false, frame: 0 };
 function apvWhat(s) {
   const n = (list, i) => (list[i] && list[i].name ? ` ${list[i].name}` : '');
   if (s.animation !== undefined) return `animation ${s.animation}${n(P.anims, s.animation)}`;
-  if (s.tileSet !== undefined) return `tile set ${s.tileSet}${n(P.tilesets, s.tileSet)}${s.tile !== undefined ? `, tile ${s.tile}` : ', all tiles'}`;
-  return `sprite ${s.sprite}${n(P.sprites, s.sprite)}${s.frame !== undefined ? `, frame ${s.frame}` : ', all frames'}`;
+  return `image ${s.image}${n(P.images, s.image)}${s.frame !== undefined ? `, frame ${s.frame}` : ', all frames'}`;
 }
 async function apvDraw(input) {
   const r = await minoarc.renderPng({ ...input, scale: 1 }), png = S.decodePng(S.base64ToBytes(r.dataUrl));
