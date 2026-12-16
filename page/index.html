@@ -69,9 +69,6 @@
   h2.filehead select { flex: 1; min-width: 0; text-transform: none; letter-spacing: 0; font-size: 12.5px; }
   h2.filehead select:empty, h2.filehead select:empty + button { display: none; }
   h2.filehead button { padding: 2px 7px; font-size: 12px; text-transform: none; letter-spacing: 0; }
-  .projlist { display: flex; flex-direction: column; gap: 4px; max-height: 50vh; overflow: auto; margin: 0 0 14px; }
-  .projlist button { display: flex; justify-content: space-between; gap: 12px; text-align: left; padding: 6px 10px; }
-  .projlist button .meta { color: var(--dim); font-size: 12px; white-space: nowrap; }
   .form { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 4px 8px; align-items: center; font-size: 13px; }
   .form label { color: var(--dim); }
   .form input, .form select, .form textarea { width: 100%; }
@@ -345,19 +342,6 @@
   <div class="row end"><button type="button" id="x-close" class="primary">Close</button></div>
 </dialog>
 
-<dialog id="newproj" class="small">
-  <h3 id="np-title">New project</h3>
-  <p class="sub" id="np-what">A project keeps your graphics files in this browser, so they are still here when you come back. Give it a name.</p>
-  <div id="np-list" class="projlist" hidden></div>
-  <form method="dialog" id="np-form">
-    <p class="sub" id="np-newhead" hidden>Or start a new project:</p>
-    <input id="np-name" maxlength="80" placeholder="My project" style="width:100%" autocomplete="off">
-    <div class="row end">
-      <button type="submit" id="np-ok" class="add primary">Create project</button>
-    </div>
-  </form>
-</dialog>
-
 <dialog id="gfxdelete" class="small">
   <h3>Delete this graphics file?</h3>
   <p class="sub" id="gd-what"></p>
@@ -391,6 +375,9 @@
 </script>
 <script>
 /*MINOARC_STORE*/
+</script>
+<script>
+/*MINOARC_PICKER*/
 </script>
 <script>
 /*APP_JS*/

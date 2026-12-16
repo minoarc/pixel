@@ -23,6 +23,7 @@ A Node package with no dependencies (Node 24.22.1 or later):
 | `docs/api.md` | every tool of the API, with its input fields |
 | `scripts/serve.mjs` | serves `dist/` on `127.0.0.1` to try the page over http |
 | `lib/minoarc-store.js` | the shared project store, a byte-for-byte copy from minoarc/library: `npm run sync-library` (`scripts/sync-library.mjs`) refreshes it, and a test fails when the copy drifts; never edit it here |
+| `lib/minoarc-picker.js` | the shared project picker the page shows with no project in the address, copied from minoarc/library the same way; never edit it here |
 | `test/` | the tests |
 | `.github/workflows/pages.yml` | tests every push and pull request; on `main`, builds the page and publishes it to GitHub Pages |
 

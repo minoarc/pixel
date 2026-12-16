@@ -1514,50 +1514,13 @@ function showProject() {
   $('projname').innerHTML = project ? `Project <b>${esc(project.name)}</b>` : '';
   document.title = `${P.name || fileName}${project ? ' · ' + project.name : ''} · Minoarc Pixels`;
 }
-// The project to work in: one of those already in this browser, newest first,
-// or a new one by name. The dialog closes only on a choice.
-async function askProject(unknown) {
-  const projects = await M.listProjects();
-  const counts = await Promise.all(projects.map((p) => M.countFiles(p.id)));
-  const missing = unknown ? `There is no project ${unknown} in this browser. ` : '';
-  const many = projects.length > 0;
-  $('np-title').textContent = many ? 'Projects' : 'New project';
-  $('np-what').textContent = missing + (many
-    ? 'Pick a project kept in this browser to work on its graphics files.'
-    : 'A project keeps your graphics files in this browser, so they are still here when you come back. Give it a name.');
-  $('np-newhead').hidden = $('np-list').hidden = !many;
-  const when = (t) => new Date(t).toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' });
-  const graphics = (n) => `${n || 0} graphics file${n === 1 ? '' : 's'}`;
-  return new Promise((resolve) => {
-    const d = $('newproj');
-    let chosen = null;
-    $('np-list').replaceChildren(...projects.map((p, i) => {
-      const b = document.createElement('button');
-      b.type = 'button';
-      b.innerHTML = `<span>${esc(p.name)}</span><span class="meta">${graphics(counts[i].graphics)} · ${when(p.updated)}</span>`;
-      b.title = `Open ${p.name}`;
-      b.onclick = () => { chosen = p; d.close(); };
-      return b;
-    }));
-    d.oncancel = (e) => e.preventDefault();
-    d.onclose = () => { if (chosen) resolve(chosen); else d.showModal(); };   // a browser may close it on Escape all the same
-    $('np-form').onsubmit = async (e) => {
-      e.preventDefault();
-      try { chosen = await M.newProject($('np-name').value.trim() || 'My project'); d.close(); }
-      catch (err) { $('np-what').textContent = `Cannot make the project: ${err.message}`; }
-    };
-    $('np-name').value = '';
-    d.showModal();
-    (many ? $('np-list').firstElementChild : $('np-name')).focus();
-  });
-}
 async function startProjects() {
   try {
     await M.open(() => status('A newer Minoarc page changed the project store: reload this page.', true));
     M.persist();
     const q = new URLSearchParams(location.search), want = q.get('project');
     let p = want ? await M.getProject(want) : null;
-    if (!p) p = await askProject(want);
+    if (!p) p = await MinoarcPicker.ask({ kind: 'graphics', one: 'graphics file', many: 'graphics files', unknown: want });
     project = { id: p.id, name: p.name };
     showProject();
     const files = await M.listFiles(project.id, 'graphics'), id = q.get('graphics');

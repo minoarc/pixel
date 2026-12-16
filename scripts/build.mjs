@@ -56,6 +56,7 @@ function page(file, fills) {
 // The whole page, as dist/index.html holds it.
 export const pageHtml = () => page('page/index.html', [['/*PIXELS_JS*/', bundle()],
   ['/*MINOARC_STORE*/', fs.readFileSync(path.join(ROOT, 'lib', 'minoarc-store.js'), 'utf8')],
+  ['/*MINOARC_PICKER*/', fs.readFileSync(path.join(ROOT, 'lib', 'minoarc-picker.js'), 'utf8')],
   ['/*APP_JS*/', fs.readFileSync(path.join(ROOT, 'page', 'app.js'), 'utf8')]]);
 
 function main() {
