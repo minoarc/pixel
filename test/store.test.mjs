@@ -4,7 +4,7 @@
 //      the library folder (../library/src) is there; CI has no such folder,
 //      so there this check is skipped and says so;
 //   2. the store copy loads as a classic script and offers what the page uses;
-//   3. the built page holds the store, ahead of the editor.
+//   3. the built page holds the store and the project picker, ahead of the editor.
 
 import fs from 'fs';
 import path from 'path';
@@ -37,6 +37,17 @@ if (fs.existsSync(LIBRARY)) {
   check(M && M.DB_NAME === 'minoarc' && M.DB_VERSION === 1, 'the store opens the database minoarc, version 1');
 }
 
+// ---------------------------------------------------------------- 2b. the picker loads
+{
+  const box = {};
+  box.globalThis = box;
+  vm.runInNewContext(fs.readFileSync(path.join(ROOT, 'lib', 'minoarc-picker.js'), 'utf8'), box);
+  const P = box.MinoarcPicker;
+  check(!!P && typeof P.ask === 'function' && typeof P.texts === 'function', 'the picker sets globalThis.MinoarcPicker with ask and texts');
+  const t = P && P.texts({ projects: [{ id: 'a', name: 'A', updated: 0 }], counts: [{ graphics: 2 }], kind: 'graphics', one: 'graphics file', many: 'graphics files', date: () => 'd' });
+  check(t && t.items[0].meta === '2 graphics files · d', 'the picker counts graphics files');
+}
+
 // ---------------------------------------------------------------- 3. the build
 {
   const { pageHtml } = await import('../scripts/build.mjs');
@@ -44,6 +55,8 @@ if (fs.existsSync(LIBRARY)) {
   const store = html.indexOf('globalThis.MinoarcStore = {'), app = html.indexOf('const M = MinoarcStore');
   check(store > 0, 'the built page holds the store');
   check(app > store, 'the store comes before the editor in the built page');
+  const picker = html.indexOf('globalThis.MinoarcPicker = {');
+  check(picker > store && app > picker, 'the project picker comes after the store and before the editor in the built page');
 }
 
 console.log(`${checks - failed}/${checks} store checks passed`);
