@@ -1,11 +1,11 @@
-# Minoarc sprites
+# Minoarc Pixel
 
 A sprite and tile editor for Minoarc graphics (`.rgfx`) that runs in the
 browser: draw palettes, tile sets, sprites and their animations, open and
 save graphics files, and import and export PNG pictures. Files are read in
 the browser and never uploaded.
 
-**Live:** https://minoarc.com/sprites/
+**Live:** https://minoarc.com/pixel/
 
 ## The code
 
@@ -113,7 +113,7 @@ Keys and the rest: F1 in the editor.
 ## Scripting and AI agents
 
 Everything the editor does is also a function: the page sets
-`document.minoarc.sprites`, an object with one method a tool.
+`document.minoarc.pixel`, an object with one method a tool.
 `document.minoarc` is shared by the Minoarc pages (the tracker will add its
 own): the editor makes it only if it is missing and never replaces it. Each takes one input
 object and returns a promise of plain JSON; bad input is refused with an
@@ -125,7 +125,7 @@ and `openRgfx` add a graphics file to the project instead of replacing one;
 another.
 
 ```js
-const m = document.minoarc.sprites;           // { version, app: 'sprites', tools, call, webmcp, ...one method a tool }
+const m = document.minoarc.pixel;             // { version, app: 'pixel', tools, call, webmcp, ...one method a tool }
 const { index } = await m.addSprite({ name: 'hero', width: 32, height: 32 });
 await m.draw({ target: { sprite: index, frame: 0 }, ops: [
   { op: 'fillEllipse', x: 8, y: 2, x2: 23, y2: 17, colour: '#ffcc99' },
@@ -214,7 +214,7 @@ editor. In the `registerTool` and `provideContext` forms a result is MCP
 content, and a picture (`renderPng`, `exportPng`, `captureView`) comes as an
 image item rather than a data URL in text, so the agent can look at what it
 drew. The status bar shows "WebMCP: N tools registered (form)" at its
-right end, and `document.minoarc.sprites.webmcp` tells which form was found. WebMCP is in an origin
+right end, and `document.minoarc.pixel.webmcp` tells which form was found. WebMCP is in an origin
 trial in Chrome 149 and Edge 150; to try it locally, enable
 `chrome://flags/#enable-webmcp-testing` (in Edge, `edge://flags`). The page
 takes the API in whichever of its shapes the browser has: `window.toolManager`,
@@ -234,7 +234,7 @@ an image, so the model sees what it drew. It needs Node 24.22.1 or later
 no packages to install. The client starts it:
 
 ```sh
-claude mcp add minoarc-sprites -- node /path/to/sprites/mcp/server.mjs --root /path/to/your/graphics
+claude mcp add minoarc-pixel -- node /path/to/pixel/mcp/server.mjs --root /path/to/your/graphics
 ```
 
 Other MCP clients take the same command in their configuration:
@@ -242,9 +242,9 @@ Other MCP clients take the same command in their configuration:
 ```json
 {
   "mcpServers": {
-    "minoarc-sprites": {
+    "minoarc-pixel": {
       "command": "node",
-      "args": ["/path/to/sprites/mcp/server.mjs", "--root", "/path/to/your/graphics"]
+      "args": ["/path/to/pixel/mcp/server.mjs", "--root", "/path/to/your/graphics"]
     }
   }
 }
