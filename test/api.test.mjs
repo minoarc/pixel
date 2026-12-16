@@ -66,7 +66,7 @@ const b64 = (bytes) => Buffer.from(bytes).toString('base64');
     for (const [k, s] of Object.entries(t.inputSchema.properties)) check(typeof s.description === 'string' && s.description.length > 3, `${t.name}.${k}: described`);
   }
   const { m } = fresh();
-  check(m.version === S.API_VERSION && m.app === 'pixel', 'version and app');
+  check(m.version === S.API_VERSION && m.app === 'pixels', 'version and app');
   check(m.tools.length === S.API_TOOLS.filter((t) => !t.page && !t.files).length, 'without the page or files, their tools are left out');
   check(!m.tools.find((t) => t.name === 'exportPng').inputSchema.properties.path && !JSON.stringify(m.tools).includes('fileOnly'), 'without files, no path fields');
   check(m.tools.every((t) => typeof m[t.name] === 'function' && same(Object.keys(t), ['name', 'title', 'description', 'inputSchema', 'readOnly'])), 'one method a tool; tools list name, title, description, schema, readOnly');
@@ -587,7 +587,7 @@ const b64 = (bytes) => Buffer.from(bytes).toString('base64');
   const box = { TextDecoder, TextEncoder };
   box.globalThis = box;
   vm.runInNewContext(bundle(), box);
-  const PS = box.PIXEL, pm = PS.makeApi(PS.memoryHost());
+  const PS = box.PIXELS, pm = PS.makeApi(PS.memoryHost());
   check(PS.API_TOOLS.length === S.API_TOOLS.length && typeof PS.registerWebMcp === 'function', 'the page\'s copy has the API and WebMCP');
   await pm.setGraphicsInfo({ name: 'In the page' });
   check((await pm.addImage({ width: 4, height: 4 })).index === 2 && (await pm.getGraphics()).name === 'In the page', 'the page\'s copy runs the tools');

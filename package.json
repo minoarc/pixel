@@ -1,12 +1,12 @@
 {
-  "name": "minoarc-pixel",
+  "name": "minoarc-pixels",
   "version": "0.1.0",
   "private": true,
-  "description": "Minoarc Pixel: draw, open and save Minoarc graphics (palettes, images used as sprites or tiles, animations) in the browser, with PNG converters",
+  "description": "Minoarc Pixels: draw, open and save Minoarc graphics (palettes, images used as sprites or tiles, animations) in the browser, with PNG converters",
   "license": "GPL-3.0-only",
   "type": "module",
   "engines": { "node": ">=24.22.1" },
-  "bin": { "minoarc-pixel-mcp": "mcp/server.mjs" },
+  "bin": { "minoarc-pixels-mcp": "mcp/server.mjs" },
   "scripts": {
     "build": "node scripts/build.mjs",
     "test": "node test/library.test.mjs && node test/api.test.mjs && node test/mcp.test.mjs && node test/store.test.mjs",
