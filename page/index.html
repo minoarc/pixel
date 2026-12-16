@@ -1,7 +1,7 @@
 <!doctype html>
 <!-- SPDX-License-Identifier: GPL-3.0-only -->
 <!-- Minoarc sprites: draw, open and save Minoarc graphics (.rgfx: palettes,
-     tile sets, sprites and animations) in the browser. `npm run build`
+     images used as sprites or tiles, and animations) in the browser. `npm run build`
      (scripts/build.mjs) builds it into one self-contained file,
      dist/index.html, with the graphics library (src/) inlined, so it opens
      straight from disk. -->
@@ -206,7 +206,7 @@
   <button id="save" title="Ctrl/Cmd+S">Save</button>
   <button id="saveas" title="Ctrl/Cmd+Shift+S">Save as…</button>
   <span class="sep"></span>
-  <button id="importbtn" title="A PNG into this tile set or sprite, or a new one">Import PNG…</button>
+  <button id="importbtn" title="A PNG into this image, or a new one">Import PNG…</button>
   <input type="file" id="pngfile" accept=".png,image/png" class="sr">
   <button id="exportbtn" title="PNG sheets and raw data">Export…</button>
   <span class="sep"></span>
@@ -234,15 +234,9 @@
       <button data-act="add">Add</button><button data-act="dup">Duplicate</button><button data-act="del">Delete</button>
       <label class="inline" title="The number of the first bank the file holds; the rest follow it">first <input type="number" id="pal-first" min="0" max="15"></label>
     </div>
-    <h2>Tile sets</h2>
-    <ul class="list" id="l-tileset"></ul>
-    <div class="row" data-list="tileset">
-      <button data-act="add">Add</button><button data-act="dup">Duplicate</button><button data-act="del">Delete</button>
-      <button data-act="up" title="Move up">↑</button><button data-act="down" title="Move down">↓</button>
-    </div>
-    <h2>Sprites</h2>
-    <ul class="list" id="l-sprite"></ul>
-    <div class="row" data-list="sprite">
+    <h2 title="A game uses an image as a sprite or, when it is 8 × 8 or 16 × 16, as tiles (▦: several such frames)">Images</h2>
+    <ul class="list" id="l-image"></ul>
+    <div class="row" data-list="image">
       <button data-act="add">Add</button><button data-act="dup">Duplicate</button><button data-act="del">Delete</button>
       <button data-act="up" title="Move up (animations follow)">↑</button><button data-act="down" title="Move down (animations follow)">↓</button>
     </div>
@@ -259,7 +253,7 @@
     <div class="toolbar">
       <button id="t-filled" title="F: rectangles and ellipses filled or outlined">▭ outline</button>
       <span class="sep"></span>
-      <button data-x="flipH" title="Shift+H: the selection, or this tile or frame">⇋ Flip H</button>
+      <button data-x="flipH" title="Shift+H: the selection, or this frame">⇋ Flip H</button>
       <button data-x="flipV" title="Shift+V">⇵ Flip V</button>
       <button data-x="rotate" title="Shift+R: a quarter turn clockwise">↻ 90°</button>
       <button data-x="left" title="Shift+←: one pixel, wrapping round">←</button>
@@ -279,7 +273,7 @@
   </section>
 
   <aside class="right">
-    <h2 id="p-title">Sprite</h2>
+    <h2 id="p-title">Image</h2>
     <div id="props"></div>
     <h2>Colours</h2>
     <div class="slots">
@@ -321,16 +315,16 @@
   <p class="note warn" id="i-warn"></p>
   <div class="form">
     <label for="i-target">Into</label><select id="i-target"></select>
-    <label for="i-size" class="r-tiles">Tile size</label><select id="i-size" class="r-tiles"><option value="8">8 × 8</option><option value="16">16 × 16</option></select>
-    <label for="i-fw" class="r-frames">Frame size</label><span class="pair r-frames"><input type="number" id="i-fw" min="1" max="256"> × <input type="number" id="i-fh" min="1" max="256"> pixels</span>
-    <label for="i-nx" class="r-frames">Frames</label><span class="pair r-frames"><input type="number" id="i-nx" min="1"> across × <input type="number" id="i-ny" min="1"> down</span>
+    <label for="i-fw">Frame size</label><span class="pair"><input type="number" id="i-fw" min="1" max="256"> × <input type="number" id="i-fh" min="1" max="256"> pixels</span>
+    <label for="i-nx">Frames</label><span class="pair"><input type="number" id="i-nx" min="1"> across × <input type="number" id="i-ny" min="1"> down</span>
     <label for="i-format">Format</label><select id="i-format"><option value="2">INDEXED8</option><option value="0">RGB565</option><option value="1">ARGB8888</option></select>
     <label for="i-colours">Colours</label><select id="i-colours"></select>
   </div>
   <div class="opts">
     <label class="inline"><input type="checkbox" id="i-dither"> dither (Floyd-Steinberg) when colours are matched to a bank</label>
-    <label class="inline r-tiles"><input type="checkbox" id="i-skip"> leave out empty tiles</label>
-    <label class="inline r-tiles"><input type="checkbox" id="i-dedupe"> leave out duplicate tiles</label>
+    <label class="inline" title="For tiles: frame 0 is the empty tile a tile map shows as nothing"><input type="checkbox" id="i-empty"> frame 0 left empty (the empty tile)</label>
+    <label class="inline"><input type="checkbox" id="i-skip"> leave out empty frames</label>
+    <label class="inline"><input type="checkbox" id="i-dedupe"> leave out duplicate frames</label>
   </div>
   <p class="note" id="i-note"></p>
   <div class="row end">

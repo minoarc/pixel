@@ -101,37 +101,37 @@ to the frame's palette banks.
   keep the one open before. A graphics file changed in another tab is not
   saved over until you choose which version to keep. Renaming, deleting,
   exporting and importing whole projects belong to the studio.
-- **Assets:** lists of palette banks, tile sets, sprites and animations to
-  add, duplicate, delete, rename and reorder; reordering or deleting
-  sprites and frames keeps the animations showing the same pictures.
+- **Assets:** lists of palette banks, images and animations to add,
+  duplicate, delete, rename and reorder; reordering or deleting images and
+  frames keeps the animations showing the same pictures.
 - **Drawing:** a zoomable canvas with pixel and tile grids; pencil, eraser,
   line, rectangle and ellipse (outlined or filled), flood fill, eyedropper,
-  a rectangular selection to move, copy, cut and paste (between tiles,
-  frames and assets, colours converted), flips, quarter turns and shifts
+  a rectangular selection to move, copy, cut and paste (between frames and
+  images, colours converted), flips, quarter turns and shifts
   with wrap-around, and undo and redo of every change. The left mouse
   button draws in the primary colour, the right in the secondary.
-- **Tile sets** of 8 × 8 or 16 × 16 tiles are shown as a sheet; tile 0 is
-  stored but never drawn by the console, so it is shown hatched and is not
-  drawable. The tile count can change, and duplicate tiles can be left out.
-- **Sprites** up to 256 × 256 with a strip of frames, an onion skin of the
-  previous frame, and an origin (hot spot) set with its tool.
+- **Images** up to 256 × 256 with up to 65535 frames: one frame at a time
+  with a strip of frames, an onion skin of the previous frame and an origin
+  (hot spot) set with its tool, or all frames as a **sheet** of 16 a row
+  (`S`), the usual tile sheet for an image of 8 × 8 or 16 × 16 tiles, where
+  frame n is tile n and frame 0 the empty tile. Such an image can change tile
+  size, and duplicate frames can be left out.
 - **Animations:** entries of a frame and a number of ticks (1/60 s), loop
-  and ping-pong, and a preview that plays at the console's speed.
-- **Tile animations:** a tile that cycles through other tiles of its tile
-  set, as water or a torch does (Add animation with a tile set selected):
-  wherever a tile map places the animated tile, the game shows each entry's
-  tile in turn, by copying its pixels over the animated tile's in video
-  memory. The entries are drawn in the tile sheet; reordering, deleting,
-  joining or deduplicating tiles keeps them showing the same tiles.
+  and ping-pong, and a preview that plays at the console's speed. An
+  animation can animate a tile, as water or a torch does (Add animation
+  with a sheet shown makes one of the current frame): wherever a tile map
+  places that tile, the game shows each entry's frame in turn, by copying
+  its pixels over the tile's in video memory. Reordering, deleting,
+  joining or deduplicating frames keeps it showing the same frames.
 - **Colours:** the palette of a bank as 16 × 16 swatches with a colour
-  editor (hex, RGB, alpha); RGB565 and ARGB8888 assets get a direct colour
-  (RGB565 snapped to 5-6-5). Changing an asset's format converts its
+  editor (hex, RGB, alpha); RGB565 and ARGB8888 images get a direct colour
+  (RGB565 snapped to 5-6-5). Changing an image's format converts its
   pixels, quantised to a bank (optionally dithered) for INDEXED8.
-- **Import and export:** a PNG cut into tiles or frames, into the selected
-  asset or a new one, matched to a bank or with a new bank of its own
+- **Import and export:** a PNG cut into frames (for tiles, frame 0 left
+  empty; empty and repeated frames left out if you like), into the
+  selected image or a new one, matched to a bank or with a new bank of its own
   colours; sheets as PNG (INDEXED8 as palette PNGs, so they import back to
-  the same colour numbers), and the raw bytes of a tile set, a sprite or
-  the palettes.
+  the same colour numbers), and the raw bytes of an image or the palettes.
 
 Keys and the rest: F1 in the editor.
 
