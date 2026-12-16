@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-// The editor's page: the editor around the graphics library (globalThis.SPRITES,
+// The editor's page: the editor around the graphics library (globalThis.PIXEL,
 // src/). scripts/build.mjs inlines this file into page/index.html.
 //
 // The graphics file P is replaced, never changed in place, where an undo step
@@ -11,7 +11,7 @@
 // store (lib/minoarc-store.js, docs/projects.md of minoarc/library) that the
 // tracker and the studio use too; the address holds both, ?project=…&graphics=….
 
-const S = SPRITES;
+const S = PIXEL;
 const $ = (id) => document.getElementById(id);
 const COLS = S.SHEET_COLS, PAD = 24, MAX_ZOOM = 64;
 const M = MinoarcStore;
@@ -1317,17 +1317,17 @@ const HELP_TABS = {
       loses nothing. The dropdown beside <b>Graphics</b> switches to another graphics file of the project or makes a new one, and
       <b>Delete</b> removes the open one. <b>New</b> and <b>Open…</b> add a graphics file to the project and keep the one open
       before. Rename, delete, export and import whole projects in the studio, <a href="https://minoarc.com/studio/" target="_blank" rel="noopener">minoarc.com/studio</a>.</p>
-    <p>The command-line converters <code>png2rgfx.js</code> and <code>rgfx2png.js</code> (in the sprites repository) do the same
+    <p>The command-line converters <code>png2rgfx.js</code> and <code>rgfx2png.js</code> (in the pixel repository) do the same
       conversions as Import and Export.</p>`,
   Scripting: () => `
-    <p>Everything the editor does is also a function of <code>document.minoarc.sprites</code>, for scripts in the browser's console and for
-      AI agents: <code>await document.minoarc.sprites.addImage({ width: 32, height: 32 })</code>. Each takes one object and returns plain JSON;
+    <p>Everything the editor does is also a function of <code>document.minoarc.pixel</code>, for scripts in the browser's console and for
+      AI agents: <code>await document.minoarc.pixel.addImage({ width: 32, height: 32 })</code>. Each takes one object and returns plain JSON;
       bad input is refused with an error that names the field. A call that changes the graphics file is one undo step, so Undo takes it back.
       Numbers count from 0, sizes are pixels, times are ticks of 1/60 s; INDEXED8 pixels are colour numbers, the other formats
-      <code>"#rrggbb"</code>, <code>"#rrggbbaa"</code> or <code>"transparent"</code>. docs/api.md in the sprites repository describes every field.</p>
+      <code>"#rrggbb"</code>, <code>"#rrggbbaa"</code> or <code>"transparent"</code>. docs/api.md in the pixel repository describes every field.</p>
     <p><b>Seeing the pictures:</b> <code>renderPng</code> returns a picture as data. An agent that sees the page only in screenshots
       calls <code>showPreview</code> instead, which shows a frame, a sheet or a playing animation in a window you can drag or close.</p>
-    <p><b>MCP:</b> the sprites repository also has a local MCP server, <code>mcp/server.mjs</code>, with the same tools for Claude Code
+    <p><b>MCP:</b> the pixel repository also has a local MCP server, <code>mcp/server.mjs</code>, with the same tools for Claude Code
       and other MCP clients, working on .rgfx files on disk (README, "Use with Claude Code").</p>
     <p><b>WebMCP:</b> ${minoarc.webmcp && minoarc.webmcp.form ? `${minoarc.webmcp.tools} tools are registered (${minoarc.webmcp.form}), so an AI agent in this browser can use them.`
       : 'this browser has no WebMCP, so the tools are not offered to agents. WebMCP is in an origin trial in Chrome 149 and Edge 150; locally, enable <code>chrome://flags/#enable-webmcp-testing</code>.'}</p>
@@ -1512,7 +1512,7 @@ async function renderFileList() {
 }
 function showProject() {
   $('projname').innerHTML = project ? `Project <b>${esc(project.name)}</b>` : '';
-  document.title = `${P.name || fileName}${project ? ' · ' + project.name : ''} · Minoarc sprites`;
+  document.title = `${P.name || fileName}${project ? ' · ' + project.name : ''} · Minoarc Pixel`;
 }
 // The project to work in: one of those already in this browser, newest first,
 // or a new one by name. The dialog closes only on a choice.
@@ -1750,11 +1750,11 @@ document.addEventListener('click', (e) => {
 });
 
 // For scripted checks and the console: the graphics file and the editor's state.
-window.sprites = { get graphics() { return P; }, get geo() { return geo; }, ui, select, setTool, renderAll, transform, undo, redo, openImport, openHelp };
+window.pixel = { get graphics() { return P; }, get geo() { return geo; }, ui, select, setTool, renderAll, transform, undo, redo, openImport, openHelp };
 
 // ---------------------------------------------------------------- the API and WebMCP
 
-// document.minoarc.sprites: the editor's tools (src/api.js) on this editor. Each change
+// document.minoarc.pixel: the editor's tools (src/api.js) on this editor. Each change
 // is an undo step of the editor's own, saved in the browser and drawn at once.
 const KIND_API = { image: 'image', anim: 'animation' }, KIND_UI = { image: 'image', animation: 'anim' };
 let redoKept = [], replacedFrom = null;
@@ -1918,7 +1918,7 @@ const minoarc = S.makeApi(pageHost, PAGE_RUNS);
 minoarc.webmcp = { form: null, tools: 0 };
 // document.minoarc is shared by the Minoarc pages (the tracker adds its own): made if missing, never replaced.
 document.minoarc ??= {};
-document.minoarc.sprites = minoarc;
+document.minoarc.pixel = minoarc;
 // WebMCP, where the browser has it: the same tools offered to AI agents.
 // It is shown in its own place in the status bar, so later messages do not hide it.
 function showWebmcp(text, title, error) {

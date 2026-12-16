@@ -41,9 +41,9 @@ const kindText = (t) => (t.page ? 'Page only (the editor itself, not the graphic
 export function apiDoc() {
   const out = [`# The editor's API (version ${API_VERSION})`, '',
     'Made by `scripts/api-doc.mjs` from the tool table in `src/api.js`; do not edit by hand.', '',
-    'Every tool is a method of `document.minoarc.sprites` in the editor page, taking one input object and returning a promise',
-    'of a plain JSON object: `await document.minoarc.sprites.addSprite({ width: 32, height: 32 })`, or',
-    '`document.minoarc.sprites.call(\'addSprite\', { ... })`. Where the browser has WebMCP, the same tools are registered as',
+    'Every tool is a method of `document.minoarc.pixel` in the editor page, taking one input object and returning a promise',
+    'of a plain JSON object: `await document.minoarc.pixel.addSprite({ width: 32, height: 32 })`, or',
+    '`document.minoarc.pixel.call(\'addSprite\', { ... })`. Where the browser has WebMCP, the same tools are registered as',
     'WebMCP tools of the same names, and the local MCP server (`mcp/server.mjs`) offers them to MCP clients such as Claude',
     'Code, with tools for files on disk besides. Bad input is refused with an Error that names the field; a tool that fails',
     'changes nothing.',

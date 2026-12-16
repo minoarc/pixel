@@ -54,7 +54,7 @@ try {
   // ---- 1. the handshake and the tool list
   const init = await rpc('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'test', version: '1' } });
   const ir = init.result;
-  check(ir.protocolVersion === '2025-06-18' && ir.capabilities.tools.listChanged === false && ir.serverInfo.name === 'minoarc-sprites', 'initialize: the client\'s protocol version, tools, server name');
+  check(ir.protocolVersion === '2025-06-18' && ir.capabilities.tools.listChanged === false && ir.serverInfo.name === 'minoarc-pixel', 'initialize: the client\'s protocol version, tools, server name');
   check(ir.serverInfo.version === JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8')).version && /saveFile/.test(ir.instructions), 'initialize: version from package.json, instructions');
   check((await rpc('initialize', { protocolVersion: '1999-01-01' })).result.protocolVersion === '2025-11-25', 'initialize: an unknown version gets the latest');
   check((await rpc('initialize', { protocolVersion: '2025-03-26' })).result.protocolVersion === '2025-03-26', 'initialize: 2025-03-26 accepted');

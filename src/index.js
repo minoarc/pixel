@@ -5,8 +5,8 @@
 // used as sprites or tiles, and their animations), pictures and sheets; the editor's functions
 // as tools for scripts and AI agents (api.js), and offered through WebMCP.
 //
-// The modules of src/ as one object: `import SPRITES from` this file (Node),
-// or the page's inlined copy (scripts/build.mjs), which sets globalThis.SPRITES.
+// The modules of src/ as one object: `import PIXEL from` this file (Node),
+// or the page's inlined copy (scripts/build.mjs), which sets globalThis.PIXEL.
 
 import { FormatError, bytesText, concatBytes, crc32, readChunks, textBytes, writeChunks } from './container.js';
 import { EXTRA_COLOURS, defaultPalette, makePalette, medianCut, nearestIndex, quantize } from './quantize.js';
@@ -20,7 +20,7 @@ import { SHEET_COLS, convertImage, frameSheet, pictureFrames, pictureValues, she
 import { API_TOOLS, API_VERSION, base64ToBytes, bytesToBase64, checkInput, colourHex, fixSelection, guessFrame, importPicture, makeApi, memoryHost, parseColour, pixelJson, pixelValue, graphicsSummary, retileImage, toolInfo } from './api.js';
 import { mcpContent, registerWebMcp } from './webmcp.js';
 
-const SPRITES = {
+const PIXEL = {
   FormatError, bytesText, concatBytes, crc32, readChunks, textBytes, writeChunks,
   EXTRA_COLOURS, defaultPalette, makePalette, medianCut, nearestIndex, quantize,
   BYTES_PER_PIXEL, FORMAT_NAMES, RGB565_TRANSPARENT, TRANSPARENT, VFMT_ARGB8888, VFMT_INDEXED8, VFMT_RGB565, argbToHex, argbToRgb565,
@@ -36,4 +36,4 @@ const SPRITES = {
   parseColour, pixelJson, pixelValue, graphicsSummary, retileImage, toolInfo,
   mcpContent, registerWebMcp,
 };
-export default SPRITES;
+export default PIXEL;
