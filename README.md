@@ -27,6 +27,7 @@ A Node package with no dependencies (Node 24.22.1 or later):
 | `lib/deflate.mjs` | deflate, zlib and gzip, an ES module copied from minoarc/library the same way; `src/` imports it; never edit it here |
 | `lib/png.mjs` | PNG reading and writing, an ES module copied from minoarc/library the same way; it imports `chunks.mjs` and `deflate.mjs` beside it; never edit it here |
 | `lib/webmcp.mjs` | the WebMCP registration and `mcpContent` (a tool's result as MCP content, for the page and `mcp/server.mjs`), an ES module copied from minoarc/library the same way; never edit it here |
+| `lib/base64.mjs` | bytes to base64 and back (also from a data URL), an ES module copied from minoarc/library the same way; never edit it here |
 | `lib/minoarc-picker.js` | the shared project picker the page shows with no project in the address, copied from minoarc/library the same way; never edit it here |
 | `test/` | the tests |
 | `.github/workflows/pages.yml` | tests every push and pull request; on `main`, builds the page and publishes it to GitHub Pages |
