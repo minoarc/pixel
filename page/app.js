@@ -1427,9 +1427,7 @@ async function save(as) {
 // one, and at once when the page goes away or out of sight.
 function setAddress() {
   if (!project || !file) return;
-  const q = new URLSearchParams(location.search);
-  q.set('project', project.id); q.set('graphics', file.id);
-  const url = '?' + q.toString() + location.hash;
+  const url = S.fileAddress('graphics', project.id, file.id, location.search) + location.hash;
   if (url !== location.search + location.hash) history.replaceState(null, '', url);
 }
 // The open graphics file as a record of the store, made now.
@@ -1502,12 +1500,12 @@ async function startProjects() {
   try {
     await M.open(() => status('A newer Minoarc page changed the project store: reload this page.', true));
     M.persist();
-    const q = new URLSearchParams(location.search), want = q.get('project');
+    const { project: want, file: id } = S.readAddress('graphics', location.search), K = S.KINDS.graphics;
     let p = want ? await M.getProject(want) : null;
-    if (!p) p = await MinoarcPicker.ask({ kind: 'graphics', one: 'graphics file', many: 'graphics files', unknown: want });
+    if (!p) p = await MinoarcPicker.ask({ kind: 'graphics', one: K.one, many: K.many, unknown: want });
     project = { id: p.id, name: p.name };
     showProject();
-    const files = await M.listFiles(project.id, 'graphics'), id = q.get('graphics');
+    const files = await M.listFiles(project.id, 'graphics');
     let rec = (id && files.find((f) => f.id === id)) || files[0];
     const asked = !id || (!!rec && rec.id === id);
     if (rec) {
