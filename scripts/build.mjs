@@ -67,6 +67,7 @@ export const pageHtml = () => page('page/index.html', [['/*PIXELS_JS*/', bundle(
   ['/*MINOARC_STORE*/', fs.readFileSync(path.join(ROOT, 'lib', 'minoarc-store.js'), 'utf8')],
   ['/*MINOARC_PICKER*/', fs.readFileSync(path.join(ROOT, 'lib', 'minoarc-picker.js'), 'utf8')],
   ['/*MINOARC_FILES*/', fs.readFileSync(path.join(ROOT, 'lib', 'minoarc-files.js'), 'utf8')],
+  ['/*MINOARC_THEME*/', fs.readFileSync(path.join(ROOT, 'lib', 'minoarc-theme.css'), 'utf8')],
   ['/*APP_JS*/', fs.readFileSync(path.join(ROOT, 'page', 'app.js'), 'utf8')]]);
 
 function main() {

@@ -68,6 +68,8 @@ if (fs.existsSync(LIBRARY)) {
   check(picker > store && app > picker, 'the project picker comes after the store and before the editor in the built page');
   const files = html.indexOf('globalThis.MinoarcFiles = {');
   check(files > 0 && app > files, 'the disk helpers (MinoarcFiles) come before the editor in the built page');
+  const theme = html.indexOf('The Minoarc look that every page shares'), own = html.indexOf('<style>', theme);
+  check(!html.includes('/*MINOARC_THEME*/') && theme > 0 && own > theme, 'the shared theme (lib/minoarc-theme.css) is inlined before the page\'s own style');
 }
 
 console.log(`${checks - failed}/${checks} store checks passed`);
