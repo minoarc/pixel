@@ -131,16 +131,17 @@ export function cutSheet(buf, w, h, pw, ph, fill = 0) {
 
 export const sameBuffer = (a, b) => a.length === b.length && a.every((v, i) => v === b[i]);
 
-// Tiles with the duplicates left out (tile 0 always kept as it is): { tiles, map },
-// map[old] being the new number of tile old, for tilemaps that use them.
-export function dedupeTiles(tiles) {
-  const out = [], map = new Array(tiles.length), seen = new Map();
-  tiles.forEach((t, i) => {
-    const key = i === 0 ? '#0' : Array.prototype.join.call(t, ',');
-    if (i > 0 && seen.has(key)) { map[i] = seen.get(key); return; }
+// Frames with the duplicates left out (frame 0 always kept as it is, since as tiles it is the
+// empty tile a tile map never draws): { frames, map }, map[old] being the new number of frame
+// old, for animations and tile maps that use them.
+export function dedupeFrames(frames) {
+  const out = [], map = new Array(frames.length), seen = new Map();
+  frames.forEach((t, i) => {
+    const key = Array.prototype.join.call(t, ',');
+    if (seen.has(key)) { map[i] = seen.get(key); return; }
     seen.set(key, out.length); map[i] = out.length; out.push(t);
   });
-  return { tiles: out, map };
+  return { frames: out, map };
 }
 
 // Whether every pixel is the value v.

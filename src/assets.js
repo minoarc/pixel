@@ -1,14 +1,15 @@
 // SPDX-License-Identifier: GPL-3.0-only
-// Between pictures (PNG) and a graphics file's assets: a picture cut into a tile
-// set or a sprite's frames, in any pixel format (INDEXED8 quantised to a
-// bank), an asset's format changed, and tile and sprite sheets as PNG.
+// Between pictures (PNG) and a graphics file's images: a picture cut into an
+// image's frames (or tiles), in any pixel format (INDEXED8 quantised to a
+// bank), an image's format changed, and its frames as a sheet, as PNG.
 
 import { cutSheet, sheetOf } from './draw.js';
 import { TRANSPARENT, VFMT_INDEXED8, convertPixels, fromArgb, toArgb } from './pixels.js';
 import { bankColours } from './rgfx.js';
 import { encodePng } from './png.js';
 
-export const TILE_SHEET_COLS = 16;
+// Frames a row in a sheet (Export, the editor's sheet view): a tile set exported as a sheet is 16 tiles wide.
+export const SHEET_COLS = 16;
 
 // A picture's pixels in a format: INDEXED8 by its own colour numbers when it
 // is a palette PNG whose palette is the bank's, else quantised to the bank.
@@ -28,33 +29,26 @@ function samePalette(pic, bank) {
   return true;
 }
 
-// Tiles cut from a picture, left to right and top to bottom; with `skipEmpty`, wholly transparent ones are left out.
-export function pictureTiles(pic, size, format, bank, { dither = false, skipEmpty = false } = {}) {
+// Frames w x h cut from a picture (a sprite sheet or a sheet of tiles), left to right and top to
+// bottom, at most `max`; a part frame at the edge is filled with transparent pixels. With
+// `skipEmpty`, wholly transparent ones are left out.
+export function pictureFrames(pic, w, h, format, bank, { dither = false, max = 65535, skipEmpty = false } = {}) {
   const values = pictureValues(pic, format, bank, { dither });
-  const tiles = cutSheet(values, pic.width, pic.height, size, size, TRANSPARENT[format]);
-  return skipEmpty ? tiles.filter((t) => t.some((v) => v !== TRANSPARENT[format])) : tiles;
+  let frames = cutSheet(values, pic.width, pic.height, w, h, TRANSPARENT[format]);
+  if (skipEmpty) frames = frames.filter((f) => f.some((v) => v !== TRANSPARENT[format]));
+  return frames.slice(0, max);
 }
 
-// Frames w x h cut from a picture (a sprite sheet), at most `max`.
-export function pictureFrames(pic, w, h, format, bank, { dither = false, max = 65535 } = {}) {
-  const values = pictureValues(pic, format, bank, { dither });
-  return cutSheet(values, pic.width, pic.height, w, h, TRANSPARENT[format]).slice(0, max);
+// Pixels of an image converted to another format (and bank), with dithering if asked.
+export function convertImage(p, img, format, bank, { dither = false } = {}) {
+  const from = bankColours(p, img.bank), to = bankColours(p, bank);
+  img.frames = img.frames.map((px) => convertPixels(px, img.format, format, from, to, { dither, w: img.w }));
+  img.format = format;
+  img.bank = bank;
 }
 
-// Pixels of an asset converted to another format (and bank), with dithering if asked.
-export function convertAsset(p, asset, format, bank, { dither = false } = {}) {
-  const from = bankColours(p, asset.bank), to = bankColours(p, bank);
-  const pieces = asset.tiles || asset.frames, w = asset.size || asset.w;
-  const out = pieces.map((px) => convertPixels(px, asset.format, format, from, to, { dither, w }));
-  if (asset.tiles) asset.tiles = out; else asset.frames = out;
-  asset.format = format;
-  asset.bank = bank;
-}
-
-// A tile set laid out as a sheet, TILE_SHEET_COLS tiles a row: { w, h, buf } of pixel values.
-export const tileSheet = (t, cols = TILE_SHEET_COLS) => sheetOf(t.tiles, t.size, t.size, cols, TRANSPARENT[t.format]);
-// A sprite's frames side by side, `cols` a row (all in one row by default).
-export const frameSheet = (s, cols = s.frames.length) => sheetOf(s.frames, s.w, s.h, cols, TRANSPARENT[s.format]);
+// An image's frames laid out as a sheet, `cols` a row (SHEET_COLS by default): { w, h, buf } of pixel values.
+export const frameSheet = (s, cols = SHEET_COLS) => sheetOf(s.frames, s.w, s.h, cols, TRANSPARENT[s.format]);
 
 // A sheet as a PNG: INDEXED8 as a palette PNG of its bank (index 0 transparent), other formats as RGBA.
 export function sheetPng(p, asset, sheet) {
