@@ -14,7 +14,7 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 
 export const ROOT = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
-export const FILES = ['minoarc-store.js', 'minoarc-picker.js', 'chunks.mjs'];
+export const FILES = ['minoarc-store.js', 'minoarc-picker.js', 'chunks.mjs', 'deflate.mjs'];
 export const LIBRARY = path.resolve(ROOT, '..', 'library', 'src');
 
 const direct = (() => { try { return fs.realpathSync(process.argv[1]) === fileURLToPath(import.meta.url); } catch { return false; } })();

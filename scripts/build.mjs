@@ -9,7 +9,7 @@
 // project store (lib/minoarc-store.js, a copy kept by scripts/sync-library.mjs)
 // and the editor (page/app.js) inlined; docs/api.md and the README's tool list are
 // written from the tool table (scripts/api-doc.mjs).
-// The library is src/, ES modules, with lib/chunks.mjs from minoarc/library:
+// The library is src/, ES modules, with lib/*.mjs from minoarc/library:
 // bundle() joins them, in the order index.js imports them, into one script
 // that sets globalThis.PIXELS. The modules keep to a form this can join without
 // a bundler: one-line `import { ... } from './x.js'` (or '../lib/x.mjs'), and
@@ -24,7 +24,7 @@ const ROOT = path.dirname(path.dirname(fileURLToPath(import.meta.url)));   // sc
 const SRC = path.join(ROOT, 'src');
 const IMPORT = /^import \{[^}]*\} from '(\.\/[\w-]+\.js|\.\.\/lib\/[\w-]+\.mjs)';$/;
 
-// src/ (and lib/chunks.mjs) as one classic script: the modules in the order index.js imports them, then index.js.
+// src/ (and lib/*.mjs) as one classic script: the modules in the order index.js imports them, then index.js.
 export function bundle() {
   const index = fs.readFileSync(path.join(SRC, 'index.js'), 'utf8');
   const order = [...index.matchAll(/^import \{[^}]*\} from '(\.\/[\w-]+\.js|\.\.\/lib\/[\w-]+\.mjs)';$/gm)]

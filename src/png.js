@@ -8,8 +8,7 @@
 // tRNS applied), so its exact colour numbers can be kept.
 
 import { crc32 } from '../lib/chunks.mjs';
-import { zlibInflate } from './inflate.js';
-import { zlibDeflate } from './deflate.js';
+import { zlibDeflate, zlibInflate } from '../lib/deflate.mjs';
 
 export const PNG_SIGNATURE = [137, 80, 78, 71, 13, 10, 26, 10];
 const ADAM7 = [[0, 0, 8, 8], [4, 0, 8, 8], [0, 4, 4, 8], [2, 0, 4, 4], [0, 2, 2, 4], [1, 0, 2, 2], [0, 1, 1, 2]];  // x0, y0, dx, dy
