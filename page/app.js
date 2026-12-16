@@ -8,8 +8,8 @@
 // a snapshot. So an undo step costs little more than the pixels that changed.
 //
 // Graphics files are kept in the browser, in a project of the shared Minoarc
-// store (lib/minoarc-store.js, docs/projects.md of minoarc/library) that the
-// tracker and the studio use too; the address holds both, ?project=…&graphics=….
+// store (lib/minoarc-store.js, docs/projects.md of minoarc/library) that
+// Voices and the studio use too; the address holds both, ?project=…&graphics=….
 
 const S = PIXELS;
 const $ = (id) => document.getElementById(id);
@@ -1313,7 +1313,7 @@ const HELP_TABS = {
       programs skip.</p>
     <p><b>Save</b> writes back to the file you opened where the browser allows it (Chrome, Edge); elsewhere it downloads the file.
       <b>Open…</b> takes a .rgfx file or a PNG (imported). Nothing is uploaded: everything stays on this computer.</p>
-    <p><b>Projects:</b> graphics files are kept in this browser, in a project shared with the tracker and the studio, so a reload
+    <p><b>Projects:</b> graphics files are kept in this browser, in a project shared with Voices and the studio, so a reload
       loses nothing. The dropdown beside <b>Graphics</b> switches to another graphics file of the project or makes a new one, and
       <b>Delete</b> removes the open one. <b>New</b> and <b>Open…</b> add a graphics file to the project and keep the one open
       before. Rename, delete, export and import whole projects in the studio, <a href="https://minoarc.com/studio/" target="_blank" rel="noopener">minoarc.com/studio</a>.</p>
@@ -1916,7 +1916,7 @@ $('apv-bar').addEventListener('pointerdown', (e) => {
 
 const minoarc = S.makeApi(pageHost, PAGE_RUNS);
 minoarc.webmcp = { form: null, tools: 0 };
-// document.minoarc is shared by the Minoarc pages (the tracker adds its own): made if missing, never replaced.
+// document.minoarc is shared by the Minoarc pages (Voices adds its own): made if missing, never replaced.
 document.minoarc ??= {};
 document.minoarc.pixels = minoarc;
 // WebMCP, where the browser has it: the same tools offered to AI agents.

@@ -89,7 +89,7 @@ to the frame's palette banks.
   has it, a download elsewhere), and the file's name, author, licence,
   date, version and notes.
 - **Projects:** graphics files are kept in the browser, in projects of the
-  shared Minoarc store that the tracker and the studio project manager
+  shared Minoarc store that Voices and the studio project manager
   (https://minoarc.com/studio/) use too, as `docs/projects.md` of
   minoarc/library describes. Without a project in the address the page
   asks for one: pick a project kept in this browser, or make a new one. The
@@ -139,8 +139,8 @@ Keys and the rest: F1 in the editor.
 
 Everything the editor does is also a function: the page sets
 `document.minoarc.pixels`, an object with one method a tool.
-`document.minoarc` is shared by the Minoarc pages (the tracker will add its
-own): the editor makes it only if it is missing and never replaces it. Each takes one input
+`document.minoarc` is shared by the Minoarc pages (Voices adds its
+own, `document.minoarc.voices`): the editor makes it only if it is missing and never replaces it. Each takes one input
 object and returns a promise of plain JSON; bad input is refused with an
 Error that names the field, and a call that fails changes nothing. Every
 call that changes the graphics file is one undo step, saved in the browser and
