@@ -438,6 +438,62 @@ function makePng({ w, h, type, depth, plte, trns, interlace = false, samples, ex
   check(S.checkGraphics(p).some((m) => /frame 9/.test(m)) && throwsCode(() => S.writeRgfx(p), null, /frame 9/), 'a writer refuses an animation of a missing frame');
 }
 
+// 9b. tile animations (TANM)
+{
+  const dv = (d) => new DataView(d.buffer, d.byteOffset, d.byteLength);
+  const nameOf = (d) => new TextDecoder().decode(d.subarray(0, 16)).replace(/\0+$/, '');
+  const p = S.newGraphics();
+  p.tilesets = [S.newTileSet('ground', { count: 4 }), S.newTileSet('water', { count: 10 })];
+  p.tilesets[1].tiles = p.tilesets[1].tiles.map((t, i) => t.map(() => i));
+  p.anims = [S.newAnim('walk', 0, [{ frame: 0, ticks: 4 }]),
+    S.newTileAnim('waves', 1, 2, [{ tile: 2, ticks: 10 }, { tile: 3, ticks: 10 }, { tile: 4, ticks: 65535 }], S.ANIM_LOOP | S.ANIM_PINGPONG),
+    S.newTileAnim('torch', 0, 1, [{ tile: 3, ticks: 5 }], 0)];
+  check(S.isTileAnim(p.anims[1]) && !S.isTileAnim(p.anims[0]) && S.checkGraphics(p).length === 0, 'tile animations: a valid graphics file');
+  const bytes = S.writeRgfx(p), tags = S.readChunks(bytes, 'RGFX').map((c) => c.tag);
+  check(tags.slice(-3).join(' ') === 'ANIM TANM TANM', 'tile animations are TANM chunks, in list order after the sprites');
+  const tanm = S.readChunks(bytes, 'RGFX').filter((c) => c.tag === 'TANM')[0].data, tv = dv(tanm);
+  check(nameOf(tanm) === 'waves' && tv.getUint16(16, true) === 1 && tanm[18] === 3 && tanm[19] === 0 && tv.getUint16(20, true) === 3 && tv.getUint16(22, true) === 2 && tanm.length === 24 + 12,
+    'TANM: name, tile set, flags, count, animated tile, length');
+  check(tv.getUint16(24, true) === 2 && tv.getUint16(26, true) === 10 && tv.getUint16(32, true) === 4 && tv.getUint16(34, true) === 65535, 'TANM: entries of tile and ticks');
+  const back = S.readRgfx(bytes);
+  check(json(back.anims) === json(p.anims), 'tile animations read back the same, between animations of sprites');
+  check(json(S.writeRgfx(back)) === json(bytes), 'and write again byte for byte the same');
+  const pic = S.animPicture(p, p.anims[1], 12);
+  check(pic.tile === 3 && pic.entry === 1 && pic.w === 8 && pic.buf[0] === 3 && pic.asset === p.tilesets[1], 'animPicture: the tile an entry shows');
+  check(S.animPicture(p, p.anims[0], 0).frame === 0, 'animPicture: a sprite frame');
+  // A reader before tile animations skips TANM as a newer registry chunk: here, a file without them reads as one.
+  const tanmEdit = (fn) => S.writeChunks('RGFX', S.readChunks(bytes, 'RGFX').map((c) => {
+    if (c.tag !== 'TANM' || nameOf(c.data) !== 'waves') return c;
+    const d = c.data.slice(); fn(d, new DataView(d.buffer)); return { tag: c.tag, data: d };
+  }));
+  check(throwsCode(() => S.readRgfx(tanmEdit((d, v) => v.setUint16(16, 2, true))), 'damaged', /tile set 2/), 'TANM of a tile set the file lacks');
+  check(throwsCode(() => S.readRgfx(tanmEdit((d, v) => v.setUint16(22, 0, true))), 'damaged', /animates tile 0/), 'TANM animating tile 0');
+  check(throwsCode(() => S.readRgfx(tanmEdit((d, v) => v.setUint16(24, 10, true))), 'damaged', /tile 10 of 10/), 'TANM entry of a tile the set lacks');
+  check(throwsCode(() => S.readRgfx(tanmEdit((d, v) => v.setUint16(26, 0, true))), 'damaged', /0 ticks/), 'TANM entry of 0 ticks');
+  check(throwsCode(() => S.readRgfx(tanmEdit((d, v) => v.setUint16(20, 2, true))), 'damaged', /length/), 'TANM count not matching its length');
+  check(throwsCode(() => S.readRgfx(tanmEdit((d, v) => v.setUint16(20, 0, true))), 'damaged', /entries/), 'TANM of no entries');
+  const early = S.writeChunks('RGFX', (() => { const cs = S.readChunks(bytes, 'RGFX'), t = cs.findIndex((c) => c.tag === 'TANM'); const [x] = cs.splice(t, 1); cs.splice(cs.findIndex((c) => c.tag === 'PALT'), 0, x); return cs; })());
+  check(throwsCode(() => S.readRgfx(early), 'damaged', /TANM chunk is out of order|PALT chunk is out of order/), 'TANM before the palette is out of order');
+  // Keeping them right.
+  const q = S.readRgfx(bytes);
+  const to = S.moveOrder(2, 1, 0);
+  q.tilesets = S.applyOrder(q.tilesets, to); S.remapTileSets(q, to);
+  check(q.anims[1].tileSet === 0 && q.anims[2].tileSet === 1 && q.anims[0].sprite === 0, 'tile sets reordered, tile animations follow; sprites\' stay');
+  const so = [0]; q.sprites = S.applyOrder(q.sprites, so); S.remapSprites(q, so);
+  check(q.anims.length === 3, 'remapping sprites keeps tile animations');
+  const dels = [0]; q.tilesets = S.applyOrder(q.tilesets, dels); S.remapTileSets(q, dels);
+  check(q.anims.length === 2 && q.anims.map((a) => a.name).join() === 'walk,waves', 'a tile set deleted with its tile animations');
+  check(S.remapTiles(q, 0, (t) => (t === 3 ? -1 : t > 3 ? t - 1 : t)) === 0 && json(q.anims[1].entries) === json([{ tile: 2, ticks: 10 }, { tile: 3, ticks: 65535 }]), 'a tile gone: its entries dropped, later tiles follow');
+  S.remapTiles(q, 0, (t) => (t === 2 ? -1 : t));
+  check(q.anims[1].tile === 3 && json(q.anims[1].entries) === json([{ tile: 3, ticks: 65535 }]), 'the animated tile gone: it becomes the first entry\'s tile');
+  check(S.remapTiles(q, 0, () => -1) === 1 && q.anims.length === 1, 'every tile gone: the tile animation is dropped');
+  const m8 = S.retileMap(8, 16), m16 = S.retileMap(16, 8);
+  check([1, 4, 5, 9].map(m8).join() === '1,1,2,3' && [1, 2, 3].map(m16).join() === '1,5,9' && S.retileMap(8, 8)(7) === 7, 'retileMap: tile numbers when tiles are joined or cut');
+  const r = S.readRgfx(bytes);
+  r.anims[1].entries[0].tile = 0;
+  check(S.checkGraphics(r).some((m) => /entry 0 shows tile 0/.test(m)) && throwsCode(() => S.writeRgfx(r), null, /tile 0/), 'a writer refuses a tile animation showing tile 0');
+}
+
 // 10. pictures and assets
 {
   const p = S.newGraphics(), bank = p.banks[0];

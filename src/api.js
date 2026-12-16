@@ -19,7 +19,7 @@
 import { defaultPalette, makePalette } from './quantize.js';
 import { FORMAT_NAMES, RGB565_TRANSPARENT, TRANSPARENT, VFMT_INDEXED8, VFMT_RGB565, argbToValue, rgb565ToArgb, toArgb } from './pixels.js';
 import { decodePng, encodePng } from './png.js';
-import { ANIM_LOOP, ANIM_PINGPONG, MAX_ENTRIES, MAX_FRAMES, MAX_TILES, animEntryAt, animPath, applyOrder, bankColours, dateText, fitName, moveOrder, newAnim, newGraphics, newSprite, newTileSet, paletteBytes, readRgfx, remapFrames, remapSprites, spriteBytes, textDate, tilesetBytes, writeRgfx } from './rgfx.js';
+import { ANIM_LOOP, ANIM_PINGPONG, MAX_ENTRIES, MAX_FRAMES, MAX_TILES, animEntryAt, animPath, animPicture, applyOrder, bankColours, dateText, fitName, isTileAnim, moveOrder, newAnim, newGraphics, newSprite, newTileAnim, newTileSet, paletteBytes, readRgfx, remapFrames, remapSprites, remapTileSets, remapTiles, retileMap, spriteBytes, textDate, tilesetBytes, writeRgfx } from './rgfx.js';
 import { cutSheet, dedupeTiles, ellipsePoints, flipH, flipV, floodPoints, linePoints, rectPoints, resizeBuffer, rotate90, sheetOf, shiftWrap } from './draw.js';
 import { convertAsset, frameSheet, pictureFrames, pictureTiles, sheetPng, tileSheet } from './assets.js';
 
@@ -76,8 +76,9 @@ const S_COLOUR = { type: ['integer', 'string'], description: 'A colour. INDEXED8
 const S_DITHER = sBool('Dither (Floyd-Steinberg) when colours are matched to a bank.', false);
 const S_TARGET = sObj({ sprite: S_SPRITE, frame: S_FRAME, tileSet: S_TILESET, tile: S_TILE }, [],
   'A picture: {"sprite": n, "frame": n} (frame 0 if left out) or {"tileSet": n, "tile": n} (tile 1 if left out).');
-const S_ENTRIES = { type: 'array', minItems: 1, maxItems: MAX_ENTRIES, description: 'The entries in the order they play, 1 to 1024: each shows a frame of the sprite for a number of ticks (1/60 s).',
-  items: sObj({ frame: S_FRAME, ticks: sInt('How long the frame shows, in ticks of 1/60 s, 1 to 65535.', 1, 65535, 8) }, ['frame']) };
+const S_ENTRIES = { type: 'array', minItems: 1, maxItems: MAX_ENTRIES, description: 'The entries in the order they play, 1 to 1024: each shows a frame of the sprite (frame), or for a tile animation a tile of the tile set (tile, 1 on), for a number of ticks (1/60 s).',
+  items: sObj({ frame: { ...S_FRAME, description: 'A sprite\'s animation: the frame shown, from 0.' }, tile: sInt('A tile animation: the tile shown, 1 to 65535.', 1, 65535),
+    ticks: sInt('How long it shows, in ticks of 1/60 s, 1 to 65535.', 1, 65535, 8) }) };
 const S_SCALE = (def, max) => sInt(`Each pixel drawn as scale x scale pixels, 1 to ${max}.`, 1, max, def);
 
 const typeOf = (v) => (v === null ? 'null' : Array.isArray(v) ? 'array' : Number.isInteger(v) ? 'integer' : typeof v);
@@ -211,8 +212,9 @@ export function graphicsSummary(p, selection) {
     tileSets: p.tilesets.map((t, i) => ({ index: i, name: t.name, format: FORMAT_NAMES[t.format], tileSize: t.size, bank: t.format === IDX ? t.bank : null, tiles: t.tiles.length })),
     sprites: p.sprites.map((s, i) => ({ index: i, name: s.name, format: FORMAT_NAMES[s.format], width: s.w, height: s.h, bank: s.format === IDX ? s.bank : null,
       frames: s.frames.length, originX: s.ox, originY: s.oy })),
-    animations: p.anims.map((a, i) => ({ index: i, name: a.name, sprite: a.sprite, loop: !!(a.flags & ANIM_LOOP), pingPong: !!(a.flags & ANIM_PINGPONG),
-      entries: a.entries.map((e) => ({ frame: e.frame, ticks: e.ticks })), ticks: animTicks(a) })),
+    animations: p.anims.map((a, i) => ({ index: i, name: a.name, ...(isTileAnim(a) ? { tileSet: a.tileSet, tile: a.tile } : { sprite: a.sprite }),
+      loop: !!(a.flags & ANIM_LOOP), pingPong: !!(a.flags & ANIM_PINGPONG),
+      entries: a.entries.map((e) => (isTileAnim(a) ? { tile: e.tile, ticks: e.ticks } : { frame: e.frame, ticks: e.ticks })), ticks: animTicks(a) })),
     ...(selection && { selection }),
   };
 }
@@ -222,7 +224,8 @@ export function fixSelection(p, sel) {
   const list = (k) => p[KIND_LISTS[k]];
   if (!KIND_LISTS[sel.kind] || !list(sel.kind).length) sel.kind = p.sprites.length ? 'sprite' : p.tilesets.length ? 'tileSet' : p.anims.length ? 'animation' : 'sprite';
   sel.index = apiClamp(sel.index | 0, 0, Math.max(0, list(sel.kind).length - 1));
-  const s = sel.kind === 'sprite' ? p.sprites[sel.index] : sel.kind === 'animation' && p.anims[sel.index] ? p.sprites[p.anims[sel.index].sprite] : null;
+  const an = sel.kind === 'animation' ? p.anims[sel.index] : null;
+  const s = sel.kind === 'sprite' ? p.sprites[sel.index] : an && !isTileAnim(an) ? p.sprites[an.sprite] : null;
   sel.frame = s ? apiClamp(sel.frame | 0, 0, s.frames.length - 1) : 0;
   const t = sel.kind === 'tileSet' ? p.tilesets[sel.index] : null;
   sel.tile = t ? apiClamp(sel.tile | 0, 0, t.tiles.length - 1) : 1;
@@ -279,8 +282,10 @@ export function importPicture(p, pic, o) {
     const pieces = pictureTiles(pic, size, fmt, bank, { dither: !!o.dither, skipEmpty: !!o.skipEmpty });
     if (isNew) { a = newTileSet(apiName(undefined, list, base), { format: fmt, size, bank: fmt === IDX ? bankNo : 0, count: 1 }); list.push(a); }
     a.tiles = o.replace ? [a.tiles[0], ...pieces] : a.tiles.concat(pieces);
-    if (o.dedupe) a.tiles = dedupeTiles(a.tiles).tiles;
+    let map = (t) => t;
+    if (o.dedupe) { const d = dedupeTiles(a.tiles); a.tiles = d.tiles; map = (t) => (t < d.map.length ? d.map[t] : -1); }
     if (a.tiles.length > MAX_TILES) { a.tiles = a.tiles.slice(0, MAX_TILES); kept = MAX_TILES; }
+    if (!isNew) remapTiles(p, list.indexOf(a), (t) => { const n = map(t); return n < a.tiles.length ? n : -1; });
     added = pieces.length;
   } else {
     const w = isNew ? o.frameWidth : a.w, h = isNew ? o.frameHeight : a.h;
@@ -315,9 +320,10 @@ function apiPicture(p, input) {
   const given = ['sprite', 'tileSet', 'animation'].filter((k) => input[k] !== undefined);
   if (given.length !== 1) throw new Error('Give one of "sprite", "tileSet" or "animation".');
   if (input.animation !== undefined) {
-    const an = apiItem(p, 'animation', input.animation), s = apiItem(p, 'sprite', an.sprite);
-    const { entry } = animEntryAt(an, input.tick ?? 0), f = Math.min(an.entries[entry].frame, s.frames.length - 1);
-    return { asset: s, w: s.w, h: s.h, buf: s.frames[f], entry, frame: f };
+    const an = apiItem(p, 'animation', input.animation);
+    if (isTileAnim(an)) apiItem(p, 'tileSet', an.tileSet); else apiItem(p, 'sprite', an.sprite);
+    const { done, ...pic } = animPicture(p, an, input.tick ?? 0);
+    return pic;
   }
   if (input.sprite !== undefined) {
     if (input.tile !== undefined) throw new Error('"tile" goes with "tileSet".');
@@ -342,13 +348,31 @@ const changeList = (p, kind, i, to) => {
   const order = moveOrder(list.length, i, to);
   p[KIND_LISTS[kind]] = applyOrder(list, order);
   if (kind === 'sprite') remapSprites(p, order);
+  if (kind === 'tileSet') remapTileSets(p, order);
 };
 const copyOf = (a) => (a.tiles ? { ...a, tiles: a.tiles.slice() } : a.frames ? { ...a, frames: a.frames.slice() } : { ...a, entries: a.entries.map((e) => ({ ...e })) });
 
 function checkEntries(p, sprite, entries) {
   const s = apiItem(p, 'sprite', sprite);
-  entries.forEach((e, i) => { if (e.frame >= s.frames.length) throw new Error(`entries[${i}].frame is ${e.frame}, but sprite ${sprite} has frames 0 to ${s.frames.length - 1}.`); });
+  entries.forEach((e, i) => {
+    if (e.tile !== undefined) throw new Error(`entries[${i}] has "tile", which is for tile animations; an animation of a sprite shows frames.`);
+    if (e.frame === undefined) throw new Error(`entries[${i}].frame is required: the frame of sprite ${sprite} it shows.`);
+    if (e.frame >= s.frames.length) throw new Error(`entries[${i}].frame is ${e.frame}, but sprite ${sprite} has frames 0 to ${s.frames.length - 1}.`);
+  });
   return entries.map((e) => ({ frame: e.frame, ticks: e.ticks }));
+}
+function checkTile(p, tileSet, tile, where) {
+  const t = apiItem(p, 'tileSet', tileSet);
+  if (tile < 1 || tile >= t.tiles.length) throw new Error(`${where} is ${tile}, but tile set ${tileSet} has tiles 1 to ${t.tiles.length - 1} to animate (tile 0 is never drawn).`);
+  return tile;
+}
+function checkTileEntries(p, tileSet, entries) {
+  entries.forEach((e, i) => {
+    if (e.frame !== undefined) throw new Error(`entries[${i}] has "frame", which is for animations of sprites; a tile animation shows tiles.`);
+    if (e.tile === undefined) throw new Error(`entries[${i}].tile is required: the tile of tile set ${tileSet} it shows.`);
+    checkTile(p, tileSet, e.tile, `entries[${i}].tile`);
+  });
+  return entries.map((e) => ({ tile: e.tile, ticks: e.ticks }));
 }
 
 // Standard tools for list items: duplicate, delete, rename, move.
@@ -366,7 +390,7 @@ function listTools(kind, Kind, numberSchema) {
         return { index: list.length - 1, name: c.name };
       } },
     { name: `delete${Kind}`, title: `Delete a ${w}`, readOnly: false, destructive: true,
-      description: `Deletes a ${w}; the ones after it move down one number.${kind === 'sprite' ? ' The animations that show it are deleted too; the others keep showing their sprites.' : ''}`,
+      description: `Deletes a ${w}; the ones after it move down one number.${kind === 'sprite' ? ' The animations that show it are deleted too; the others keep showing their sprites.' : kind === 'tileSet' ? ' Its tile animations are deleted too; the others keep animating their tile sets.' : ''}`,
       inputSchema: sObj({ [kind]: numberSchema }, [kind]),
       run(input, { p }) {
         const i = input[kind];
@@ -374,6 +398,11 @@ function listTools(kind, Kind, numberSchema) {
         if (kind === 'sprite') {
           const before = p.anims.length, order = p.sprites.map((_, k) => k).filter((k) => k !== i);
           p.sprites = applyOrder(p.sprites, order); remapSprites(p, order);
+          return { deleted: i, deletedAnimations: before - p.anims.length };
+        }
+        if (kind === 'tileSet') {
+          const before = p.anims.length, order = p.tilesets.map((_, k) => k).filter((k) => k !== i);
+          p.tilesets = applyOrder(p.tilesets, order); remapTileSets(p, order);
           return { deleted: i, deletedAnimations: before - p.anims.length };
         }
         p[KIND_LISTS[kind]].splice(i, 1);
@@ -384,7 +413,7 @@ function listTools(kind, Kind, numberSchema) {
       inputSchema: sObj({ [kind]: numberSchema, name: S_NAME }, [kind, 'name']),
       run(input, { p }) { const a = apiItem(p, kind, input[kind]); a.name = apiName(input.name, []); return { index: input[kind], name: a.name }; } },
     { name: `move${Kind}`, title: `Move a ${w} in the list`, readOnly: false,
-      description: `Moves a ${w} to another place in the list; the ones between shift by one.${kind === 'sprite' ? ' Animations keep showing the same sprites.' : ''} Returns the new order of numbers.`,
+      description: `Moves a ${w} to another place in the list; the ones between shift by one.${kind === 'sprite' ? ' Animations keep showing the same sprites.' : kind === 'tileSet' ? ' Tile animations keep animating the same tile sets.' : ''} Returns the new order of numbers.`,
       inputSchema: sObj({ [kind]: numberSchema, to: sInt('The number it gets, from 0.', 0, 65535) }, [kind, 'to']),
       run(input, { p, host }) { changeList(p, kind, input[kind], input.to); host.select({ kind, index: input.to }); return { index: input.to }; } },
   ];
@@ -409,7 +438,7 @@ const T_PIXELS = 'Pixels are colour numbers (INDEXED8) or "#rrggbb" / "#rrggbbaa
 export const API_TOOLS = [
   // ---- the graphics file
   { name: 'getGraphics', title: 'Describe the graphics file', readOnly: true,
-    description: 'Returns the graphics file: its name, author, description, licence, version and date; the palette banks; every tile set (format, tile size in pixels, bank, number of tiles), sprite (format, width and height in pixels, bank, number of frames, origin) and animation (sprite, loop, ping-pong, entries of frame and ticks of 1/60 s); and what the editor has selected. Everything is numbered from 0.',
+    description: 'Returns the graphics file: its name, author, description, licence, version and date; the palette banks; every tile set (format, tile size in pixels, bank, number of tiles), sprite (format, width and height in pixels, bank, number of frames, origin) and animation (sprite, loop, ping-pong, entries of frame and ticks of 1/60 s; a tile animation has tileSet and the animated tile instead of sprite, and entries of tile and ticks); and what the editor has selected. Everything is numbered from 0.',
     inputSchema: sObj({}),
     run: (input, { p, host }) => graphicsSummary(p, host.selection()) },
   { name: 'setGraphicsInfo', title: 'Set the graphics file\'s name and details', readOnly: false, idempotent: true,
@@ -444,7 +473,7 @@ export const API_TOOLS = [
       const cur = host.selection(), kind = input.kind ?? cur.kind, index = input.index ?? (input.kind && input.kind !== cur.kind ? 0 : cur.index);
       apiItem(p, kind, index);
       const next = { kind, index };
-      const s = kind === 'sprite' ? p.sprites[index] : kind === 'animation' ? p.sprites[p.anims[index].sprite] : null;
+      const s = kind === 'sprite' ? p.sprites[index] : null;
       if (input.frame !== undefined) {
         if (kind !== 'sprite') throw new Error('frame goes with kind "sprite".');
         if (input.frame >= s.frames.length) throw new Error(`Sprite ${index} has frames 0 to ${s.frames.length - 1}.`);
@@ -612,26 +641,32 @@ export const API_TOOLS = [
     } },
   ...listTools('tileSet', 'TileSet', S_TILESET),
   { name: 'setTileSet', title: 'Change a tile set\'s tile size, count, format or bank', readOnly: false, destructive: true,
-    description: 'Changes any of a tile set\'s properties. tiles (1-65536, tile 0 included) adds transparent tiles at the end or removes tiles from the end. tileSize 16 joins the tiles after tile 0 four by four (1-4 become tile 1: top left, top right, bottom left, bottom right); tileSize 8 cuts each into four. format converts every tile (to INDEXED8 by the nearest colours of the bank, optionally dithered). bank gives an INDEXED8 tile set another bank: pixels keep their colour numbers, or with remap true are matched to its nearest colours.',
+    description: 'Changes any of a tile set\'s properties. tiles (1-65536, tile 0 included) adds transparent tiles at the end or removes tiles from the end. tileSize 16 joins the tiles after tile 0 four by four (1-4 become tile 1: top left, top right, bottom left, bottom right); tileSize 8 cuts each into four. Tile animations follow the tiles; their entries of tiles that are gone are dropped. format converts every tile (to INDEXED8 by the nearest colours of the bank, optionally dithered). bank gives an INDEXED8 tile set another bank: pixels keep their colour numbers, or with remap true are matched to its nearest colours.',
     inputSchema: sObj({ tileSet: S_TILESET, tileSize: sInt('8 or 16 pixels a side.', 8, 16), tiles: sInt('How many tiles, tile 0 included, 1 to 65536.', 1, MAX_TILES),
       format: S_FORMAT, bank: S_BANK, remap: sBool('With bank: match the pixels to the new bank\'s colours instead of keeping their numbers.', false), dither: S_DITHER }, ['tileSet']),
     run(input, { p, host }) {
       const t = apiItem(p, 'tileSet', input.tileSet);
       if (input.tileSize !== undefined && input.tileSize !== 8 && input.tileSize !== 16) throw new Error('tileSize must be 8 or 16.');
       setFormatAndBank(p, t, input, host);
-      if (input.tileSize !== undefined) retileSet(t, input.tileSize);
+      if (input.tileSize !== undefined && input.tileSize !== t.size) {
+        const map = retileMap(t.size, input.tileSize);
+        retileSet(t, input.tileSize);
+        remapTiles(p, input.tileSet, (k) => { const n = map(k); return n < t.tiles.length ? n : -1; });
+      }
       if (input.tiles !== undefined && input.tiles !== t.tiles.length) {
         const n = input.tiles;
         t.tiles = n < t.tiles.length ? t.tiles.slice(0, n) : t.tiles.concat(Array.from({ length: n - t.tiles.length }, () => new Uint32Array(t.size * t.size).fill(TRANSPARENT[t.format])));
+        remapTiles(p, input.tileSet, (k) => (k < n ? k : -1));
       }
       return graphicsSummary(p).tileSets[input.tileSet];
     } },
   { name: 'dedupeTiles', title: 'Leave out repeated tiles', readOnly: false, idempotent: true,
-    description: 'Leaves out every tile that equals an earlier one; the tiles after them move down, so tile numbers change. Returns how many were left out and map, the new number of each old tile.',
+    description: 'Leaves out every tile that equals an earlier one; the tiles after them move down, so tile numbers change (tile animations follow). Returns how many were left out and map, the new number of each old tile.',
     inputSchema: sObj({ tileSet: S_TILESET }, ['tileSet']),
     run(input, { p }) {
       const t = apiItem(p, 'tileSet', input.tileSet), d = dedupeTiles(t.tiles), removed = t.tiles.length - d.tiles.length;
       t.tiles = d.tiles;
+      remapTiles(p, input.tileSet, (k) => d.map[k]);
       return { removed, tiles: t.tiles.length, map: Array.from(d.map) };
     } },
 
@@ -713,39 +748,62 @@ export const API_TOOLS = [
 
   // ---- animations
   { name: 'addAnimation', title: 'Add an animation', readOnly: false,
-    description: 'Adds an animation of a sprite and selects it: entries, each a frame shown for a number of ticks (1/60 s), played in order; every frame for 8 ticks if entries are left out. loop plays it again from the start; pingPong plays it back and forth; with neither it stops on its last entry. Returns its number.',
-    inputSchema: sObj({ name: { ...S_NAME, description: 'Its name; "anim" (numbered if taken) if left out.' }, sprite: S_SPRITE, entries: S_ENTRIES,
-      loop: sBool('Play again from the start.', true), pingPong: sBool('Play back and forth.', false) }, ['sprite']),
+    description: 'Adds an animation and selects it: of a sprite (sprite), with entries each a frame shown for a number of ticks (1/60 s), played in order, every frame for 8 ticks if entries are left out; or a tile animation (tileSet and tile), where the tile a tile map places shows the entries\' tiles in turn, as water or a torch does, by default that tile and the next ones, up to 4, for 8 ticks each. loop plays it again from the start; pingPong plays it back and forth; with neither it stops on its last entry. Returns its number.',
+    inputSchema: sObj({ name: { ...S_NAME, description: 'Its name; "anim" (numbered if taken) if left out.' }, sprite: S_SPRITE,
+      tileSet: { ...S_TILESET, description: 'A tile animation: the tile set\'s number, from 0 (instead of sprite).' },
+      tile: sInt('A tile animation: the tile that animates, the one a tile map places, 1 to 65535.', 1, 65535), entries: S_ENTRIES,
+      loop: sBool('Play again from the start.', true), pingPong: sBool('Play back and forth.', false) }),
     run(input, { p, host }) {
-      const s = apiItem(p, 'sprite', input.sprite);
-      const entries = input.entries ? checkEntries(p, input.sprite, input.entries) : s.frames.slice(0, MAX_ENTRIES).map((_, f) => ({ frame: f, ticks: 8 }));
-      const a = newAnim(apiName(input.name, p.anims, 'anim'), input.sprite, entries, (input.loop ? ANIM_LOOP : 0) | (input.pingPong ? ANIM_PINGPONG : 0));
+      if ((input.sprite === undefined) === (input.tileSet === undefined)) throw new Error('Give either sprite (an animation of a sprite) or tileSet and tile (a tile animation).');
+      const flags = (input.loop ? ANIM_LOOP : 0) | (input.pingPong ? ANIM_PINGPONG : 0);
+      let a;
+      if (input.tileSet !== undefined) {
+        if (input.tile === undefined) throw new Error('tile is required with tileSet: the tile that animates, 1 on.');
+        const t = apiItem(p, 'tileSet', input.tileSet), tile = checkTile(p, input.tileSet, input.tile, 'tile');
+        const entries = input.entries ? checkTileEntries(p, input.tileSet, input.entries)
+          : Array.from({ length: Math.min(4, t.tiles.length - tile) }, (_, k) => ({ tile: tile + k, ticks: 8 }));
+        a = newTileAnim(apiName(input.name, p.anims, 'anim'), input.tileSet, tile, entries, flags);
+      } else {
+        if (input.tile !== undefined) throw new Error('tile goes with tileSet; an animation of a sprite has entries of frames.');
+        const s = apiItem(p, 'sprite', input.sprite);
+        const entries = input.entries ? checkEntries(p, input.sprite, input.entries) : s.frames.slice(0, MAX_ENTRIES).map((_, f) => ({ frame: f, ticks: 8 }));
+        a = newAnim(apiName(input.name, p.anims, 'anim'), input.sprite, entries, flags);
+      }
       p.anims.push(a);
       host.select({ kind: 'animation', index: p.anims.length - 1, entry: 0 });
       return { index: p.anims.length - 1, name: a.name, ticks: animTicks(a) };
     } },
   { name: 'setAnimation', title: 'Change an animation', readOnly: false, idempotent: true,
-    description: 'Changes an animation\'s sprite, entries (frame and ticks of 1/60 s each), loop or pingPong. Given another sprite without entries, entries beyond its last frame show its last frame.',
-    inputSchema: sObj({ animation: S_ANIM, sprite: S_SPRITE, entries: S_ENTRIES, loop: sBool('Play again from the start.'), pingPong: sBool('Play back and forth.') }, ['animation']),
+    description: 'Changes an animation\'s sprite, entries (frame and ticks of 1/60 s each), loop or pingPong; a tile animation\'s tileSet, tile (the one that animates) and entries (tile and ticks each). Given another sprite without entries, entries beyond its last frame show its last frame; given another tile set, the tiles must exist in it. An animation of a sprite stays one, and a tile animation stays one.',
+    inputSchema: sObj({ animation: S_ANIM, sprite: S_SPRITE, tileSet: { ...S_TILESET, description: 'A tile animation: the tile set it animates.' },
+      tile: sInt('A tile animation: the tile that animates, 1 to 65535.', 1, 65535), entries: S_ENTRIES, loop: sBool('Play again from the start.'), pingPong: sBool('Play back and forth.') }, ['animation']),
     run(input, { p }) {
       const a = apiItem(p, 'animation', input.animation);
-      if (input.sprite !== undefined) {
+      if (isTileAnim(a)) {
+        if (input.sprite !== undefined) throw new Error(`Animation ${input.animation} is a tile animation: it has tileSet and tile, not sprite.`);
+        const ts = input.tileSet ?? a.tileSet;
+        apiItem(p, 'tileSet', ts);
+        const entries = input.entries ? checkTileEntries(p, ts, input.entries) : checkTileEntries(p, ts, a.entries);
+        a.tile = checkTile(p, ts, input.tile ?? a.tile, 'tile');
+        a.tileSet = ts; a.entries = entries;
+      } else if (input.tileSet !== undefined || input.tile !== undefined) throw new Error(`Animation ${input.animation} shows a sprite: it has sprite, not tileSet or tile.`);
+      if (!isTileAnim(a) && input.sprite !== undefined) {
         const s = apiItem(p, 'sprite', input.sprite);
         a.sprite = input.sprite;
         if (!input.entries) for (const e of a.entries) e.frame = Math.min(e.frame, s.frames.length - 1);
       }
-      if (input.entries) a.entries = checkEntries(p, a.sprite, input.entries);
+      if (!isTileAnim(a) && input.entries) a.entries = checkEntries(p, a.sprite, input.entries);
       if (input.loop !== undefined) a.flags = input.loop ? a.flags | ANIM_LOOP : a.flags & ~ANIM_LOOP;
       if (input.pingPong !== undefined) a.flags = input.pingPong ? a.flags | ANIM_PINGPONG : a.flags & ~ANIM_PINGPONG;
       return graphicsSummary(p).animations[input.animation];
     } },
   ...listTools('animation', 'Animation', S_ANIM),
   { name: 'animationAt', title: 'Which frame an animation shows at a time', readOnly: true,
-    description: 'Returns the entry and frame an animation shows a number of ticks (1/60 s) after it starts, as the console plays it, and whether it has stopped (without loop).',
+    description: 'Returns the entry and frame (for a tile animation: tile) an animation shows a number of ticks (1/60 s) after it starts, as the console plays it, and whether it has stopped (without loop).',
     inputSchema: sObj({ animation: S_ANIM, tick: sInt('Ticks of 1/60 s since it started.', 0, 2147483647) }, ['animation', 'tick']),
     run(input, { p }) {
-      const a = apiItem(p, 'animation', input.animation), r = animEntryAt(a, input.tick);
-      return { entry: r.entry, frame: a.entries[r.entry].frame, stopped: r.done };
+      const a = apiItem(p, 'animation', input.animation), r = animEntryAt(a, input.tick), e = a.entries[r.entry];
+      return { entry: r.entry, ...(isTileAnim(a) ? { tile: e.tile } : { frame: e.frame }), stopped: r.done };
     } },
 
   // ---- files
@@ -777,7 +835,7 @@ export const API_TOOLS = [
       const cur = host.selection();
       let index = null;
       if (!isNew) {
-        index = input.index ?? (cur.kind === kind ? cur.index : cur.kind === 'animation' && kind === 'sprite' && p.anims[cur.index] ? p.anims[cur.index].sprite : undefined);
+        index = input.index ?? (cur.kind === kind ? cur.index : cur.kind === 'animation' && p.anims[cur.index] ? (isTileAnim(p.anims[cur.index]) ? (kind === 'tileSet' ? p.anims[cur.index].tileSet : undefined) : (kind === 'sprite' ? p.anims[cur.index].sprite : undefined)) : undefined);
         if (index === undefined) throw new Error(`index is required: which ${KIND_WORDS[kind]} the picture goes into.`);
       }
       const a = isNew ? null : apiItem(p, kind, index);
@@ -823,7 +881,7 @@ export const API_TOOLS = [
       return { base64: bytesToBase64(bytes), bytes: bytes.length };
     } },
   { name: 'renderPng', title: 'Draw a picture to look at', readOnly: true,
-    description: 'Returns an RGBA PNG to look at, as the console draws it: a sprite frame (or all its frames side by side), a tile (or the whole tile set as a sheet of 16 tiles a row), or the frame an animation shows tick ticks (1/60 s) after it starts. Scaled up scale times; transparent pixels stay transparent, or show background ("#rrggbb"). Returns a data URL with the size in pixels. In the page, showPreview shows the same pictures in a window, to see them in a screenshot.',
+    description: 'Returns an RGBA PNG to look at, as the console draws it: a sprite frame (or all its frames side by side), a tile (or the whole tile set as a sheet of 16 tiles a row), or the frame (or tile) an animation shows tick ticks (1/60 s) after it starts. Scaled up scale times; transparent pixels stay transparent, or show background ("#rrggbb"). Returns a data URL with the size in pixels. In the page, showPreview shows the same pictures in a window, to see them in a screenshot.',
     inputSchema: sObj({ sprite: S_SPRITE, frame: S_FRAME, tileSet: S_TILESET, tile: S_TILE, animation: S_ANIM, tick: sInt('Animation: ticks of 1/60 s since it started.', 0, 2147483647, 0),
       scale: S_SCALE(4, 32), background: sStr('A colour "#rrggbb" behind transparent pixels; none if left out.') }),
     run(input, { p }) {
@@ -840,7 +898,7 @@ export const API_TOOLS = [
         });
       }
       const png = encodePng({ width: pic.w * s, height: pic.h * s, argb });
-      return { dataUrl: pngUrl(png), width: pic.w * s, height: pic.h * s, ...(pic.entry !== undefined && { entry: pic.entry, frame: pic.frame }) };
+      return { dataUrl: pngUrl(png), width: pic.w * s, height: pic.h * s, ...(pic.entry !== undefined && { entry: pic.entry, ...(pic.tile !== undefined ? { tile: pic.tile } : { frame: pic.frame }) }) };
     } },
 
   // ---- files on disk (the MCP server)

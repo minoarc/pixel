@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Minoarc graphics files (.rgfx, the minoarc repository's
 // docs/graphics-format.md, chunks PALT, TILE, SPRT and ANIM in
-// docs/file-chunks.md 2.30-2.33): a graphics file read from and written to one,
+// docs/file-chunks.md 2.30-2.33, and TANM, tile animations): a graphics file read from and written to one,
 // with every rule of the format checked, and the raw pixel data a game
 // copies to video memory.
 //
@@ -10,7 +10,8 @@
 //     palFirst, banks: [Uint32Array(256) ARGB, ...] (banks palFirst on, none if no PALT),
 //     tilesets: [{ name, format, size, bank, tiles: [Uint32Array(size * size)] }],
 //     sprites: [{ name, w, h, format, bank, ox, oy, frames: [Uint32Array(w * h)] }],
-//     anims: [{ name, sprite, flags, entries: [{ frame, ticks }] }],
+//     anims: [{ name, sprite, flags, entries: [{ frame, ticks }] }          (a sprite's animation, ANIM)
+//             or { name, tileSet, tile, flags, entries: [{ tile, ticks }] }], (a tile animation, TANM)
 //     image: an IMAG chunk's data or null, kept as it is,
 //     editor: the editor's editing state (the private chunk xSTD, JSON),
 //     extra: [{ tag, data }] other private chunks, kept as they are }
@@ -44,6 +45,15 @@ export function newSprite(name = 'sprite', { w = 16, h = 16, format = VFMT_INDEX
 export function newAnim(name = 'anim', sprite = 0, entries = [{ frame: 0, ticks: 8 }], flags = ANIM_LOOP) {
   return { name, sprite, flags, entries: entries.map((e) => ({ ...e })) };
 }
+
+// A tile animation: the tile `tile` of a tile set (the one a tile map places) shows
+// the entries' tiles in turn, as water or a torch does. A game copies the pixels of
+// the entry's tile over the animated tile's in video memory when the entry changes,
+// so every place on a map that shows the tile animates together.
+export function newTileAnim(name = 'tile anim', tileSet = 0, tile = 1, entries = [{ tile, ticks: 8 }], flags = ANIM_LOOP) {
+  return { name, tileSet, tile, flags, entries: entries.map((e) => ({ tile: e.tile, ticks: e.ticks })) };
+}
+export const isTileAnim = (a) => a.tileSet !== undefined;
 
 // What the editor starts with: the default palette in bank 0, one 8 x 8 tile set and one 16 x 16 sprite, both INDEXED8.
 export function newGraphics() {
@@ -124,7 +134,19 @@ export function checkGraphics(p) {
     if (s.ox < -32768 || s.ox > 32767 || s.oy < -32768 || s.oy > 32767) bad.push(`${what}: origin out of range`);
   });
   p.anims.forEach((a, i) => {
-    const what = `animation ${i} (${a.name})`, s = p.sprites[a.sprite];
+    const what = `animation ${i} (${a.name})`;
+    if (isTileAnim(a)) {
+      const t = p.tilesets[a.tileSet], n = t ? t.tiles.length : 0;
+      if (!t) bad.push(`${what}: no tile set ${a.tileSet}`);
+      if (t && !(a.tile >= 1 && a.tile < n)) bad.push(`${what}: animates tile ${a.tile}, the tile set has tiles 1-${n - 1}`);
+      if (a.entries.length < 1 || a.entries.length > MAX_ENTRIES) bad.push(`${what}: 1-1024 entries`);
+      a.entries.forEach((e, k) => {
+        if (t && !(e.tile >= 1 && e.tile < n)) bad.push(`${what}: entry ${k} shows tile ${e.tile}, the tile set has tiles 1-${n - 1}`);
+        if (!(e.ticks >= 1 && e.ticks <= 65535)) bad.push(`${what}: entry ${k} must last 1-65535 ticks`);
+      });
+      return;
+    }
+    const s = p.sprites[a.sprite];
     if (!s) bad.push(`${what}: no sprite ${a.sprite}`);
     if (a.entries.length < 1 || a.entries.length > MAX_ENTRIES) bad.push(`${what}: 1-1024 entries`);
     a.entries.forEach((e, k) => {
@@ -190,6 +212,19 @@ export function animChunk(a) {
   return out;
 }
 
+// TANM, laid out as ANIM: name (16 bytes), tile set (uint16), flags (uint8), a zero byte,
+// entry count (uint16), the animated tile (uint16), then entries of tile and ticks (uint16 each).
+export function tanmChunk(a) {
+  const out = new Uint8Array(24 + 4 * a.entries.length), dv = new DataView(out.buffer);
+  out.set(nameBytes(a.name));
+  dv.setUint16(16, a.tileSet, true);
+  out[18] = a.flags & 3;
+  dv.setUint16(20, a.entries.length, true);
+  dv.setUint16(22, a.tile, true);
+  a.entries.forEach((e, i) => { dv.setUint16(24 + 4 * i, e.tile, true); dv.setUint16(26 + 4 * i, e.ticks, true); });
+  return out;
+}
+
 export function writeRgfx(p) {
   const bad = checkGraphics(p);
   if (bad.length) throw new Error(bad.join('; '));
@@ -208,7 +243,7 @@ export function writeRgfx(p) {
   if (p.banks.length) chunks.push({ tag: 'PALT', data: paltChunk(p) });
   for (const t of p.tilesets) chunks.push({ tag: 'TILE', data: tileChunk(t) });
   for (const s of p.sprites) chunks.push({ tag: 'SPRT', data: spriteChunk(s) });
-  for (const a of p.anims) chunks.push({ tag: 'ANIM', data: animChunk(a) });
+  for (const a of p.anims) chunks.push(isTileAnim(a) ? { tag: 'TANM', data: tanmChunk(a) } : { tag: 'ANIM', data: animChunk(a) });
   return writeChunks(RGFX_MAGIC, chunks);
 }
 
@@ -226,7 +261,7 @@ export function readRgfx(buf) {
   for (const { tag, data } of chunks) {
     if (NOT_IN_RGFX.has(tag)) continue;
     if (ONCE_TAGS.has(tag)) { if (seen.has(tag)) damaged(`more than one ${tag} chunk`); seen.add(tag); }
-    const kind = METADATA_TAGS.has(tag) || tag[0] === 'x' ? 0 : tag === 'PALT' ? 1 : ['TILE', 'SPRT', 'ANIM'].includes(tag) ? 2 : -1;
+    const kind = METADATA_TAGS.has(tag) || tag[0] === 'x' ? 0 : tag === 'PALT' ? 1 : ['TILE', 'SPRT', 'ANIM', 'TANM'].includes(tag) ? 2 : -1;
     if (kind >= 0) { if (kind < phase) damaged(`the ${tag} chunk is out of order`); phase = kind; }
     const dv = new DataView(data.buffer, data.byteOffset, data.byteLength);
     const text = TEXT_CHUNKS.find((t) => t[1] === tag);
@@ -295,6 +330,19 @@ export function readRgfx(buf) {
         entries.push(e);
       }
       p.anims.push({ name: readName(data), sprite: dv.getUint16(16, true), flags: data[18] & 3, entries });
+    } else if (tag === 'TANM') {
+      const i = p.anims.length;
+      if (data.length < 24) damaged(`animation ${i} is too short`);
+      const count = dv.getUint16(20, true);
+      if (count < 1 || count > MAX_ENTRIES) damaged(`animation ${i} has ${count} entries (1-1024)`);
+      if (data.length !== 24 + count * 4) damaged(`animation ${i}: the length does not match its entries`);
+      const entries = [];
+      for (let k = 0; k < count; k++) {
+        const e = { tile: dv.getUint16(24 + 4 * k, true), ticks: dv.getUint16(26 + 4 * k, true) };
+        if (e.ticks < 1) damaged(`animation ${i}, entry ${k} lasts 0 ticks`);
+        entries.push(e);
+      }
+      p.anims.push({ name: readName(data), tileSet: dv.getUint16(16, true), tile: dv.getUint16(22, true), flags: data[18] & 3, entries });
     }
     // any other tag: a newer registry chunk, skipped
   }
@@ -303,6 +351,13 @@ export function readRgfx(buf) {
   if (dver !== RGFX_DVER) throw new FormatError(`unsupported version (DVER ${dver})`, 'unsupported');
   if (!p.banks.length && !p.tilesets.length && !p.sprites.length) damaged('the file has no PALT, TILE or SPRT chunk');
   p.anims.forEach((a, i) => {
+    if (isTileAnim(a)) {
+      const t = p.tilesets[a.tileSet];
+      if (!t) damaged(`animation ${i} animates tile set ${a.tileSet}, the file has ${p.tilesets.length}`);
+      if (a.tile < 1 || a.tile >= t.tiles.length) damaged(`animation ${i} animates tile ${a.tile} of ${t.tiles.length}`);
+      a.entries.forEach((e, k) => { if (e.tile < 1 || e.tile >= t.tiles.length) damaged(`animation ${i}, entry ${k} shows tile ${e.tile} of ${t.tiles.length}`); });
+      return;
+    }
     const s = p.sprites[a.sprite];
     if (!s) damaged(`animation ${i} shows sprite ${a.sprite}, the file has ${p.sprites.length}`);
     a.entries.forEach((e, k) => { if (e.frame >= s.frames.length) damaged(`animation ${i}, entry ${k} shows frame ${e.frame} of ${s.frames.length}`); });
@@ -315,9 +370,37 @@ export function readRgfx(buf) {
 // After sprites are reordered or deleted: order[newIndex] = oldIndex. Animations of a deleted sprite are dropped.
 export function remapSprites(p, order) {
   const where = new Map(order.map((old, i) => [old, i]));
-  p.anims = p.anims.filter((a) => where.has(a.sprite));
-  for (const a of p.anims) a.sprite = where.get(a.sprite);
+  p.anims = p.anims.filter((a) => isTileAnim(a) || where.has(a.sprite));
+  for (const a of p.anims) if (!isTileAnim(a)) a.sprite = where.get(a.sprite);
 }
+
+// After tile sets are reordered or deleted: order[newIndex] = oldIndex. Tile animations of a deleted tile set are dropped.
+export function remapTileSets(p, order) {
+  const where = new Map(order.map((old, i) => [old, i]));
+  p.anims = p.anims.filter((a) => !isTileAnim(a) || where.has(a.tileSet));
+  for (const a of p.anims) if (isTileAnim(a)) a.tileSet = where.get(a.tileSet);
+}
+
+// After a tile set's tiles change number: map(oldTile) gives the new number, or -1
+// (or anything below 1) for a tile that is gone. Entries of gone tiles are dropped;
+// a gone animated tile becomes the first entry's tile; an animation with no entry
+// left is dropped. Returns how many animations were dropped.
+export function remapTiles(p, tileSet, map) {
+  const before = p.anims.length;
+  p.anims = p.anims.filter((a) => {
+    if (!isTileAnim(a) || a.tileSet !== tileSet) return true;
+    a.entries = a.entries.map((e) => ({ tile: map(e.tile), ticks: e.ticks })).filter((e) => e.tile >= 1);
+    if (!a.entries.length) return false;
+    const t = map(a.tile);
+    a.tile = t >= 1 ? t : a.entries[0].tile;
+    return true;
+  });
+  return before - p.anims.length;
+}
+
+// The tile numbers after a tile set's tiles are made `to` pixels from `from` (src/api.js retileSet):
+// 8 to 16 joins tiles 1-4 into tile 1, 16 to 8 cuts tile 1 into 1-4 (a tile then shows its top left quarter).
+export const retileMap = (from, to) => (t) => (t < 1 || from === to ? t : from === 8 ? 1 + Math.floor((t - 1) / 4) : 1 + 4 * (t - 1));
 
 // After a sprite's frames are reordered or deleted: order[newIndex] = oldIndex.
 // Entries of a deleted frame are dropped; an animation left empty shows frame 0.
@@ -349,6 +432,18 @@ export function animPath(a) {
   if (!(a.flags & ANIM_PINGPONG) || n < 2) return fwd;
   const back = fwd.slice(1, -1).reverse();
   return a.flags & ANIM_LOOP ? [...fwd, ...back] : [...fwd, ...back, 0];
+}
+
+// What an animation shows `tick` ticks after it starts: the sprite frame or tile
+// as { asset, w, h, buf, entry, done, frame } or { ..., tile }.
+export function animPicture(p, a, tick) {
+  const { entry, done } = animEntryAt(a, tick);
+  if (isTileAnim(a)) {
+    const t = p.tilesets[a.tileSet], k = Math.min(a.entries[entry].tile, t.tiles.length - 1);
+    return { asset: t, w: t.size, h: t.size, buf: t.tiles[k], entry, done, tile: k };
+  }
+  const s = p.sprites[a.sprite], f = Math.min(a.entries[entry].frame, s.frames.length - 1);
+  return { asset: s, w: s.w, h: s.h, buf: s.frames[f], entry, done, frame: f };
 }
 
 // The entry shown `tick` ticks (1/60 s) after an animation starts: { entry, done }.

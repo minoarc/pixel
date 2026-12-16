@@ -349,6 +349,71 @@ const b64 = (bytes) => Buffer.from(bytes).toString('base64');
   await refuses(m.animationAt({ animation: 4, tick: 0 }), ['There is no animation 4'], 'animationAt: a missing animation');
 }
 
+// Tile animations.
+{
+  const { host, m: m0 } = fresh(), m = track(m0);
+  await m.addTileSet({ name: 'water', tiles: 8 });                  // tile set 1, tiles 0-7
+  for (let k = 1; k < 8; k++) await m.draw({ target: { tileSet: 1, tile: k }, ops: [{ op: 'pixel', x: 0, y: 0, colour: k }] });
+  const a = await m.addAnimation({ tileSet: 1, tile: 2 });
+  const g = () => host.graphics();
+  check(a.index === 0 && same(g().anims[0], { name: 'anim', tileSet: 1, tile: 2, flags: S.ANIM_LOOP, entries: [2, 3, 4, 5].map((tile) => ({ tile, ticks: 8 })) }),
+    'addAnimation: a tile animation of the tile and the next 3, 8 ticks each');
+  check(same(host.selection().kind, 'animation'), 'addAnimation selects the tile animation');
+  const b = await m.addAnimation({ name: 'torch', tileSet: 1, tile: 7, entries: [{ tile: 7, ticks: 3 }, { tile: 1 }], pingPong: true, loop: false });
+  check(b.ticks === 14 && g().anims[1].flags === S.ANIM_PINGPONG, 'addAnimation: a tile animation with entries');
+  check(same((await m.addAnimation({ tileSet: 1, tile: 6 })), { index: 2, name: 'anim 2', ticks: 16 }), 'addAnimation: near the end, fewer tiles');
+  await refuses(m.addAnimation({ tileSet: 1 }), ['tile is required'], 'addAnimation: tileSet without tile');
+  await refuses(m.addAnimation({ tileSet: 1, tile: 8 }), ['tile is 8', 'tiles 1 to 7'], 'addAnimation: a missing tile');
+  await refuses(m.addAnimation({ tileSet: 0, tile: 0 }), ['input.tile must be from 1'], 'addAnimation: tile 0');
+  await refuses(m.addAnimation({ tileSet: 1, tile: 2, entries: [{ frame: 1 }] }), ['entries[0] has "frame"'], 'addAnimation: frames in a tile animation');
+  await refuses(m.addAnimation({ tileSet: 1, tile: 2, entries: [{ ticks: 2 }] }), ['entries[0].tile is required'], 'addAnimation: an entry without a tile');
+  await refuses(m.addAnimation({ sprite: 0, entries: [{ tile: 1 }] }), ['entries[0] has "tile"'], 'addAnimation: tiles in an animation of a sprite');
+  await refuses(m.addAnimation({ sprite: 0, tileSet: 1, tile: 2 }), ['either sprite'], 'addAnimation: both sprite and tileSet');
+  await refuses(m.addAnimation({}), ['either sprite'], 'addAnimation: neither');
+  await refuses(m.addAnimation({ sprite: 0, tile: 2 }), ['tile goes with tileSet'], 'addAnimation: a sprite with tile');
+  const summary = (await m.getGraphics()).animations[0];
+  check(summary.tileSet === 1 && summary.tile === 2 && !('sprite' in summary) && same(summary.entries[0], { tile: 2, ticks: 8 }), 'getGraphics: a tile animation\'s tile set, tile and entries');
+  check(same(await m.animationAt({ animation: 0, tick: 17 }), { entry: 2, tile: 4, stopped: false }), 'animationAt: the tile shown');
+  const r = await m.renderPng({ animation: 0, tick: 9, scale: 1 });
+  check(r.entry === 1 && r.tile === 3 && r.width === 8 && !('frame' in r), 'renderPng: a tile animation at a tick');
+  const set = await m.setAnimation({ animation: 0, tile: 3, entries: [{ tile: 3, ticks: 2 }, { tile: 6, ticks: 2 }] });
+  check(set.tile === 3 && set.ticks === 4, 'setAnimation: a tile animation\'s tile and entries');
+  await refuses(m.setAnimation({ animation: 0, sprite: 0 }), ['is a tile animation'], 'setAnimation: a sprite for a tile animation');
+  await refuses(m.setAnimation({ animation: 0, tileSet: 1, tile: 9 }), ['tile is 9', 'tiles 1 to 7'], 'setAnimation: a missing tile');
+  await m.addAnimation({ sprite: 0 });                              // animation 3, of a sprite
+  await refuses(m.setAnimation({ animation: 3, tileSet: 1 }), ['shows a sprite'], 'setAnimation: a tile set for an animation of a sprite');
+  // The tile set changes and the tile animations follow.
+  await m.dedupeTiles({ tileSet: 1 });                              // nothing repeats: no change
+  check(g().anims[0].tile === 3, 'dedupeTiles: nothing repeated, nothing changed');
+  await m.draw({ target: { tileSet: 1, tile: 2 }, ops: [{ op: 'pixel', x: 0, y: 0, colour: 1 }] });   // tile 2 now repeats tile 1
+  const dd = await m.dedupeTiles({ tileSet: 1 });
+  check(dd.removed === 1 && g().anims[0].tile === 2 && same(g().anims[0].entries.map((e) => e.tile), [2, 5]), 'dedupeTiles: tile animations follow the new numbers');
+  await m.setTileSet({ tileSet: 1, tiles: 5 });                     // tiles 0-4
+  check(same(g().anims[0].entries.map((e) => e.tile), [2]) && g().anims.filter((x) => x.tileSet === 1).length === 2, 'setTileSet: fewer tiles drop entries and animations of tiles that are gone');
+  await m.moveTileSet({ tileSet: 1, to: 0 });
+  check(g().anims[0].tileSet === 0 && g().anims.find((x) => x.sprite !== undefined).sprite === 0, 'moveTileSet: tile animations follow');
+  await m.setTileSet({ tileSet: 0, tileSize: 16 });
+  check(g().anims[0].tile === 1 && g().anims[0].entries[0].tile === 1, 'setTileSet: tileSize 16, tile numbers joined');
+  const del = await m.deleteTileSet({ tileSet: 0 });
+  check(del.deletedAnimations === 2 && g().anims.length === 1 && g().anims[0].sprite === 0, 'deleteTileSet takes its tile animations');
+  await m.undo({});
+  check(g().anims.length === 3, 'undo brings the tile set and its tile animations back');
+  const saved = await m.saveRgfx({});
+  const back = S.readRgfx(S.base64ToBytes(saved.base64));
+  check(same(back.anims, g().anims), 'saveRgfx: tile animations round trip');
+  const { host: h2, m: m2 } = fresh();
+  await m2.openRgfx({ rgfx: saved.base64 });
+  await m2.select({ kind: 'animation', index: 0 });
+  check(h2.selection().kind === 'animation' && h2.selection().index === 0, 'select: a tile animation');
+  // importPng into the tile set with dedupe keeps tile animations right.
+  const { host: h3, m: m3 } = fresh();
+  await m3.draw({ target: { tileSet: 0, tile: 3 }, ops: [{ op: 'pixel', x: 0, y: 0, colour: 9 }] });
+  await m3.addAnimation({ tileSet: 0, tile: 3, entries: [{ tile: 3 }, { tile: 15 }] });
+  const png = (await m3.exportPng({ tileSet: 0, tile: 3 })).dataUrl;
+  await m3.importPng({ png, into: 'tileSet', index: 0, dedupe: true });
+  check(same(h3.graphics().anims[0].entries.map((e) => e.tile), [2, 1]) && h3.graphics().anims[0].tile === 2, 'importPng with dedupe: tile animations follow');
+}
+
 // Files, pictures, raw bytes.
 {
   const { host, m: m0 } = fresh(), m = track(m0);

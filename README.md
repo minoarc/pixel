@@ -43,7 +43,12 @@ top-level declarations, and top-level names unique across `src/`.
 `.rgfx` is the Minoarc graphics format, specified in the minoarc/minoarc
 repository's `docs/graphics-format.md`, with its chunks (`PALT`, `TILE`,
 `SPRT`, `ANIM`) in `docs/file-chunks.md` and the container in
-`docs/container-format.md`. Everything is stored exactly as the video
+`docs/container-format.md`. Tile animations are `TANM` chunks, laid out as
+`ANIM` is: a 16-byte name, the tile set (uint16), flags (uint8: 1 loop,
+2 ping-pong), a zero byte, the entry count (uint16), the animated tile
+(uint16, 1 on), then entries of a tile (uint16, 1 on) and ticks (uint16).
+They come with the `ANIM` chunks, after the tile sets and sprites; a reader
+that does not know `TANM` skips it as a newer registry chunk. Everything is stored exactly as the video
 driver reads it: a game copies a `TILE` chunk's pixels to video memory for
 a layer's `tiles_offset`, a `SPRT` chunk's for `Sprite.image_offset`, and
 the `PALT` colours to the frame's palette banks.
@@ -98,6 +103,12 @@ the `PALT` colours to the frame's palette banks.
   previous frame, and an origin (hot spot) set with its tool.
 - **Animations:** entries of a frame and a number of ticks (1/60 s), loop
   and ping-pong, and a preview that plays at the console's speed.
+- **Tile animations:** a tile that cycles through other tiles of its tile
+  set, as water or a torch does (Add animation with a tile set selected):
+  wherever a tile map places the animated tile, the game shows each entry's
+  tile in turn, by copying its pixels over the animated tile's in video
+  memory. The entries are drawn in the tile sheet; reordering, deleting,
+  joining or deduplicating tiles keeps them showing the same tiles.
 - **Colours:** the palette of a bank as 16 × 16 swatches with a colour
   editor (hex, RGB, alpha); RGB565 and ARGB8888 assets get a direct colour
   (RGB565 snapped to 5-6-5). Changing an asset's format converts its

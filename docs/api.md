@@ -77,7 +77,7 @@ base64 or data URLs.
 
 **Describe the graphics file.** Reads only.
 
-Returns the graphics file: its name, author, description, licence, version and date; the palette banks; every tile set (format, tile size in pixels, bank, number of tiles), sprite (format, width and height in pixels, bank, number of frames, origin) and animation (sprite, loop, ping-pong, entries of frame and ticks of 1/60 s); and what the editor has selected. Everything is numbered from 0.
+Returns the graphics file: its name, author, description, licence, version and date; the palette banks; every tile set (format, tile size in pixels, bank, number of tiles), sprite (format, width and height in pixels, bank, number of frames, origin) and animation (sprite, loop, ping-pong, entries of frame and ticks of 1/60 s; a tile animation has tileSet and the animated tile instead of sprite, and entries of tile and ticks); and what the editor has selected. Everything is numbered from 0.
 
 No input: `{}`.
 
@@ -313,7 +313,7 @@ Adds a copy of a tile set at the end of the list and selects it. Returns its num
 
 **Delete a tile set.** Changes the graphics file: one undo step.
 
-Deletes a tile set; the ones after it move down one number.
+Deletes a tile set; the ones after it move down one number. Its tile animations are deleted too; the others keep animating their tile sets.
 
 | Field | Type | Required | Description |
 | --- | --- | --- | --- |
@@ -334,7 +334,7 @@ Gives a tile set a new name (at most 16 bytes of UTF-8).
 
 **Move a tile set in the list.** Changes the graphics file: one undo step.
 
-Moves a tile set to another place in the list; the ones between shift by one. Returns the new order of numbers.
+Moves a tile set to another place in the list; the ones between shift by one. Tile animations keep animating the same tile sets. Returns the new order of numbers.
 
 | Field | Type | Required | Description |
 | --- | --- | --- | --- |
@@ -345,7 +345,7 @@ Moves a tile set to another place in the list; the ones between shift by one. Re
 
 **Change a tile set's tile size, count, format or bank.** Changes the graphics file: one undo step.
 
-Changes any of a tile set's properties. tiles (1-65536, tile 0 included) adds transparent tiles at the end or removes tiles from the end. tileSize 16 joins the tiles after tile 0 four by four (1-4 become tile 1: top left, top right, bottom left, bottom right); tileSize 8 cuts each into four. format converts every tile (to INDEXED8 by the nearest colours of the bank, optionally dithered). bank gives an INDEXED8 tile set another bank: pixels keep their colour numbers, or with remap true are matched to its nearest colours.
+Changes any of a tile set's properties. tiles (1-65536, tile 0 included) adds transparent tiles at the end or removes tiles from the end. tileSize 16 joins the tiles after tile 0 four by four (1-4 become tile 1: top left, top right, bottom left, bottom right); tileSize 8 cuts each into four. Tile animations follow the tiles; their entries of tiles that are gone are dropped. format converts every tile (to INDEXED8 by the nearest colours of the bank, optionally dithered). bank gives an INDEXED8 tile set another bank: pixels keep their colour numbers, or with remap true are matched to its nearest colours.
 
 | Field | Type | Required | Description |
 | --- | --- | --- | --- |
@@ -361,7 +361,7 @@ Changes any of a tile set's properties. tiles (1-65536, tile 0 included) adds tr
 
 **Leave out repeated tiles.** Changes the graphics file: one undo step.
 
-Leaves out every tile that equals an earlier one; the tiles after them move down, so tile numbers change. Returns how many were left out and map, the new number of each old tile.
+Leaves out every tile that equals an earlier one; the tiles after them move down, so tile numbers change (tile animations follow). Returns how many were left out and map, the new number of each old tile.
 
 | Field | Type | Required | Description |
 | --- | --- | --- | --- |
@@ -473,15 +473,18 @@ Shifts a sprite frame or a tile by dx pixels right (negative: left) and dy pixel
 
 **Add an animation.** Changes the graphics file: one undo step.
 
-Adds an animation of a sprite and selects it: entries, each a frame shown for a number of ticks (1/60 s), played in order; every frame for 8 ticks if entries are left out. loop plays it again from the start; pingPong plays it back and forth; with neither it stops on its last entry. Returns its number.
+Adds an animation and selects it: of a sprite (sprite), with entries each a frame shown for a number of ticks (1/60 s), played in order, every frame for 8 ticks if entries are left out; or a tile animation (tileSet and tile), where the tile a tile map places shows the entries' tiles in turn, as water or a torch does, by default that tile and the next ones, up to 4, for 8 ticks each. loop plays it again from the start; pingPong plays it back and forth; with neither it stops on its last entry. Returns its number.
 
 | Field | Type | Required | Description |
 | --- | --- | --- | --- |
 | `name` | string | no | Its name; "anim" (numbered if taken) if left out. |
-| `sprite` | integer 0 to 65535 | yes | The sprite's number, from 0. |
-| `entries` | array of objects | no | The entries in the order they play, 1 to 1024: each shows a frame of the sprite for a number of ticks (1/60 s). |
-| `entries[].frame` | integer 0 to 65534 | yes | The frame's number in the sprite, from 0. |
-| `entries[].ticks` | integer 1 to 65535 | no (8) | How long the frame shows, in ticks of 1/60 s, 1 to 65535. |
+| `sprite` | integer 0 to 65535 | no | The sprite's number, from 0. |
+| `tileSet` | integer 0 to 65535 | no | A tile animation: the tile set's number, from 0 (instead of sprite). |
+| `tile` | integer 1 to 65535 | no | A tile animation: the tile that animates, the one a tile map places, 1 to 65535. |
+| `entries` | array of objects | no | The entries in the order they play, 1 to 1024: each shows a frame of the sprite (frame), or for a tile animation a tile of the tile set (tile, 1 on), for a number of ticks (1/60 s). |
+| `entries[].frame` | integer 0 to 65534 | no | A sprite's animation: the frame shown, from 0. |
+| `entries[].tile` | integer 1 to 65535 | no | A tile animation: the tile shown, 1 to 65535. |
+| `entries[].ticks` | integer 1 to 65535 | no (8) | How long it shows, in ticks of 1/60 s, 1 to 65535. |
 | `loop` | boolean | no (true) | Play again from the start. |
 | `pingPong` | boolean | no (false) | Play back and forth. |
 
@@ -489,15 +492,18 @@ Adds an animation of a sprite and selects it: entries, each a frame shown for a 
 
 **Change an animation.** Changes the graphics file: one undo step.
 
-Changes an animation's sprite, entries (frame and ticks of 1/60 s each), loop or pingPong. Given another sprite without entries, entries beyond its last frame show its last frame.
+Changes an animation's sprite, entries (frame and ticks of 1/60 s each), loop or pingPong; a tile animation's tileSet, tile (the one that animates) and entries (tile and ticks each). Given another sprite without entries, entries beyond its last frame show its last frame; given another tile set, the tiles must exist in it. An animation of a sprite stays one, and a tile animation stays one.
 
 | Field | Type | Required | Description |
 | --- | --- | --- | --- |
 | `animation` | integer 0 to 65535 | yes | The animation's number, from 0. |
 | `sprite` | integer 0 to 65535 | no | The sprite's number, from 0. |
-| `entries` | array of objects | no | The entries in the order they play, 1 to 1024: each shows a frame of the sprite for a number of ticks (1/60 s). |
-| `entries[].frame` | integer 0 to 65534 | yes | The frame's number in the sprite, from 0. |
-| `entries[].ticks` | integer 1 to 65535 | no (8) | How long the frame shows, in ticks of 1/60 s, 1 to 65535. |
+| `tileSet` | integer 0 to 65535 | no | A tile animation: the tile set it animates. |
+| `tile` | integer 1 to 65535 | no | A tile animation: the tile that animates, 1 to 65535. |
+| `entries` | array of objects | no | The entries in the order they play, 1 to 1024: each shows a frame of the sprite (frame), or for a tile animation a tile of the tile set (tile, 1 on), for a number of ticks (1/60 s). |
+| `entries[].frame` | integer 0 to 65534 | no | A sprite's animation: the frame shown, from 0. |
+| `entries[].tile` | integer 1 to 65535 | no | A tile animation: the tile shown, 1 to 65535. |
+| `entries[].ticks` | integer 1 to 65535 | no (8) | How long it shows, in ticks of 1/60 s, 1 to 65535. |
 | `loop` | boolean | no | Play again from the start. |
 | `pingPong` | boolean | no | Play back and forth. |
 
@@ -548,7 +554,7 @@ Moves a animation to another place in the list; the ones between shift by one. R
 
 **Which frame an animation shows at a time.** Reads only.
 
-Returns the entry and frame an animation shows a number of ticks (1/60 s) after it starts, as the console plays it, and whether it has stopped (without loop).
+Returns the entry and frame (for a tile animation: tile) an animation shows a number of ticks (1/60 s) after it starts, as the console plays it, and whether it has stopped (without loop).
 
 | Field | Type | Required | Description |
 | --- | --- | --- | --- |
@@ -630,7 +636,7 @@ Returns the bytes a game copies to video memory, base64-encoded: a tile set's ti
 
 **Draw a picture to look at.** Reads only.
 
-Returns an RGBA PNG to look at, as the console draws it: a sprite frame (or all its frames side by side), a tile (or the whole tile set as a sheet of 16 tiles a row), or the frame an animation shows tick ticks (1/60 s) after it starts. Scaled up scale times; transparent pixels stay transparent, or show background ("#rrggbb"). Returns a data URL with the size in pixels. In the page, showPreview shows the same pictures in a window, to see them in a screenshot.
+Returns an RGBA PNG to look at, as the console draws it: a sprite frame (or all its frames side by side), a tile (or the whole tile set as a sheet of 16 tiles a row), or the frame (or tile) an animation shows tick ticks (1/60 s) after it starts. Scaled up scale times; transparent pixels stay transparent, or show background ("#rrggbb"). Returns a data URL with the size in pixels. In the page, showPreview shows the same pictures in a window, to see them in a screenshot.
 
 | Field | Type | Required | Description |
 | --- | --- | --- | --- |
