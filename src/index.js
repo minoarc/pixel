@@ -17,7 +17,7 @@ import { ANIM_LOOP, ANIM_PINGPONG, MAX_ENTRIES, MAX_FRAMES, MAX_SIZE, NAME_BYTES
 import { allOf, cropBuffer, cutSheet, dedupeFrames, ellipsePoints, flipH, flipV, floodPoints, linePoints, rectPoints, resizeBuffer, rotate90, sameBuffer, sheetOf, shiftWrap } from './draw.js';
 import { SHEET_COLS, convertImage, frameSheet, pictureFrames, pictureValues, sheetPng } from './assets.js';
 import { API_TOOLS, API_VERSION, base64ToBytes, bytesToBase64, checkInput, colourHex, fixSelection, guessFrame, importPicture, makeApi, memoryHost, parseColour, pixelJson, pixelValue, graphicsSummary, retileImage, toolInfo } from './api.js';
-import { mcpContent, registerWebMcp } from './webmcp.js';
+import { mcpContent, registerWebMcp } from '../lib/webmcp.mjs';
 
 const PIXELS = {
   FormatError, bytesText, concatBytes, crc32, readChunks, textBytes, writeChunks,

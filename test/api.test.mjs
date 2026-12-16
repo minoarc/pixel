@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Tests for the editor's API (src/api.js) and its WebMCP registration
-// (src/webmcp.js), run by `npm test`, with Node, on a graphics file in memory:
+// (lib/webmcp.mjs), run by `npm test`, with Node, on a graphics file in memory:
 //   1. the tool table: names, titles, descriptions, schemas;
 //   2. input checks: required fields, types, ranges, choices, unknown fields;
 //   3. every tool at least once, with what it should do and bad input refused;

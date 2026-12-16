@@ -4,7 +4,7 @@
 // of its input, whether it only reads, and what it does.
 //
 // The page offers them as document.minoarc.<name>(input) and, where the
-// browser has WebMCP, as WebMCP tools (src/webmcp.js); the tests run them
+// browser has WebMCP, as WebMCP tools (lib/webmcp.mjs); the tests run them
 // in Node on a graphics file in memory (memoryHost). docs/api.md is made from
 // this table by scripts/api-doc.mjs.
 //

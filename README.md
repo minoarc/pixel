@@ -15,7 +15,7 @@ A Node package with no dependencies (Node 24.22.1 or later):
 | Path | What it is |
 | --- | --- |
 | `page/` | the page (`index.html`) and the editor (`app.js`) |
-| `src/` | the graphics library, ES modules: the chunk container (`lib/chunks.mjs`, from minoarc/library), palettes and quantisation (`quantize.js`), the console's pixel formats (`pixels.js`), deflate decompression and compression (`lib/deflate.mjs`, from minoarc/library), PNG reading and writing (`lib/png.mjs`, from minoarc/library), `.rgfx` files (`rgfx.js`), drawing and sheets (`draw.js`), pictures to assets and back (`assets.js`), the tools for scripts and agents (`api.js`) and their WebMCP registration (`webmcp.js`); `index.js` gathers them as one object |
+| `src/` | the graphics library, ES modules: the chunk container (`lib/chunks.mjs`, from minoarc/library), palettes and quantisation (`quantize.js`), the console's pixel formats (`pixels.js`), deflate decompression and compression (`lib/deflate.mjs`, from minoarc/library), PNG reading and writing (`lib/png.mjs`, from minoarc/library), `.rgfx` files (`rgfx.js`), drawing and sheets (`draw.js`), pictures to assets and back (`assets.js`), the tools for scripts and agents (`api.js`) and their WebMCP registration (`lib/webmcp.mjs`, from minoarc/library); `index.js` gathers them as one object |
 | `converters/` | `png2rgfx.js` and `rgfx2png.js`: PNG pictures to graphics files and back from the command line, on the same library |
 | `scripts/build.mjs` | builds `dist/index.html`: the page with the library (its modules joined into one script) and the editor inlined |
 | `mcp/` | the MCP server (`server.mjs`) and its file access inside the root folder (`files.mjs`) |
@@ -26,6 +26,7 @@ A Node package with no dependencies (Node 24.22.1 or later):
 | `lib/chunks.mjs` | the Minoarc chunk container, CRC-32 and UTF-8 helpers, an ES module copied from minoarc/library the same way; `src/` imports it; never edit it here |
 | `lib/deflate.mjs` | deflate, zlib and gzip, an ES module copied from minoarc/library the same way; `src/` imports it; never edit it here |
 | `lib/png.mjs` | PNG reading and writing, an ES module copied from minoarc/library the same way; it imports `chunks.mjs` and `deflate.mjs` beside it; never edit it here |
+| `lib/webmcp.mjs` | the WebMCP registration and `mcpContent` (a tool's result as MCP content, for the page and `mcp/server.mjs`), an ES module copied from minoarc/library the same way; never edit it here |
 | `lib/minoarc-picker.js` | the shared project picker the page shows with no project in the address, copied from minoarc/library the same way; never edit it here |
 | `test/` | the tests |
 | `.github/workflows/pages.yml` | tests every push and pull request; on `main`, builds the page and publishes it to GitHub Pages |
