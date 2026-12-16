@@ -21,7 +21,7 @@ const TOOLS = [['pencil', 'B', '✎', 'Pencil'], ['eraser', 'E', '⌫', 'Eraser'
   ['picker', 'I', '⊙', 'Eyedropper'], ['select', 'M', '⬚', 'Select, move, copy and paste'], ['origin', 'H', '✛', 'Hot spot (the image\'s origin)']];
 const FORMAT_OPTIONS = [[IDX, 'INDEXED8 (palette)'], [S.VFMT_RGB565, 'RGB565'], [S.VFMT_ARGB8888, 'ARGB8888']];
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
-const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
+const esc = S.escapeHtml;   // lib/text.mjs
 const hex = (v, n) => v.toString(16).toUpperCase().padStart(n, '0');
 const abgr = (c) => ((c & 0xFF00FF00) | (c >>> 16 & 0xFF) | (c & 0xFF) << 16) >>> 0;   // ARGB as ImageData's bytes, little endian
 const cssColour = (c) => `rgba(${c >>> 16 & 255},${c >>> 8 & 255},${c & 255},${((c >>> 24) / 255).toFixed(3)})`;

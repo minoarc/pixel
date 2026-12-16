@@ -30,6 +30,8 @@ A Node package with no dependencies (Node 24.22.1 or later):
 | `lib/base64.mjs` | bytes to base64 and back (also from a data URL), an ES module copied from minoarc/library the same way; never edit it here |
 | `lib/minoarc-files.js` | saving, opening and dropped files for the page (the browser's dialogs, else a download or the file input), a classic script copied from minoarc/library the same way and inlined by the build; never edit it here |
 | `lib/kinds.mjs` | the file kinds and their apps, and the page's address (`?project=…&graphics=…`), an ES module copied from minoarc/library the same way; never edit it here |
+| `lib/text.mjs` | HTML escaping, counted nouns, sizes and dates, an ES module copied from minoarc/library the same way; never edit it here |
+| `lib/minoarc-theme.css` | the shared Minoarc look (palette in dark and light, header, buttons, dialogs, footer), which the build inlines before the page's own CSS; copied from minoarc/library the same way; never edit it here |
 | `lib/minoarc-picker.js` | the shared project picker the page shows with no project in the address, copied from minoarc/library the same way; never edit it here |
 | `test/` | the tests |
 | `.github/workflows/pages.yml` | tests every push and pull request; on `main`, builds the page and publishes it to GitHub Pages |
