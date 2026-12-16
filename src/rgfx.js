@@ -28,7 +28,7 @@
 //     extra: [{ tag, data }] other private chunks, kept as they are }
 // Pixels are values in the image's format (src/pixels.js).
 
-import { FormatError, bytesText, concatBytes, readChunks, textBytes, writeChunks } from './container.js';
+import { FormatError, bytesText, concatBytes, readChunks, textBytes, writeChunks } from '../lib/chunks.mjs';
 import { BYTES_PER_PIXEL, TRANSPARENT, VFMT_INDEXED8, packPixels, unpackPixels, validFormat } from './pixels.js';
 import { defaultPalette } from './quantize.js';
 

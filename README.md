@@ -15,7 +15,7 @@ A Node package with no dependencies (Node 24.22.1 or later):
 | Path | What it is |
 | --- | --- |
 | `page/` | the page (`index.html`) and the editor (`app.js`) |
-| `src/` | the graphics library, ES modules: the chunk container (`container.js`), palettes and quantisation (`quantize.js`), the console's pixel formats (`pixels.js`), deflate decompression and compression (`inflate.js`, `deflate.js`), PNG reading and writing (`png.js`), `.rgfx` files (`rgfx.js`), drawing and sheets (`draw.js`), pictures to assets and back (`assets.js`), the tools for scripts and agents (`api.js`) and their WebMCP registration (`webmcp.js`); `index.js` gathers them as one object |
+| `src/` | the graphics library, ES modules: the chunk container (`lib/chunks.mjs`, from minoarc/library), palettes and quantisation (`quantize.js`), the console's pixel formats (`pixels.js`), deflate decompression and compression (`inflate.js`, `deflate.js`), PNG reading and writing (`png.js`), `.rgfx` files (`rgfx.js`), drawing and sheets (`draw.js`), pictures to assets and back (`assets.js`), the tools for scripts and agents (`api.js`) and their WebMCP registration (`webmcp.js`); `index.js` gathers them as one object |
 | `converters/` | `png2rgfx.js` and `rgfx2png.js`: PNG pictures to graphics files and back from the command line, on the same library |
 | `scripts/build.mjs` | builds `dist/index.html`: the page with the library (its modules joined into one script) and the editor inlined |
 | `mcp/` | the MCP server (`server.mjs`) and its file access inside the root folder (`files.mjs`) |
@@ -23,6 +23,7 @@ A Node package with no dependencies (Node 24.22.1 or later):
 | `docs/api.md` | every tool of the API, with its input fields |
 | `scripts/serve.mjs` | serves `dist/` on `127.0.0.1` to try the page over http |
 | `lib/minoarc-store.js` | the shared project store, a byte-for-byte copy from minoarc/library: `npm run sync-library` (`scripts/sync-library.mjs`) refreshes it, and a test fails when the copy drifts; never edit it here |
+| `lib/chunks.mjs` | the Minoarc chunk container, CRC-32 and UTF-8 helpers, an ES module copied from minoarc/library the same way; `src/` imports it; never edit it here |
 | `lib/minoarc-picker.js` | the shared project picker the page shows with no project in the address, copied from minoarc/library the same way; never edit it here |
 | `test/` | the tests |
 | `.github/workflows/pages.yml` | tests every push and pull request; on `main`, builds the page and publishes it to GitHub Pages |

@@ -7,7 +7,7 @@
 // PNG also gives `indices` (Uint8Array) and `palette` (its colours as ARGB,
 // tRNS applied), so its exact colour numbers can be kept.
 
-import { crc32 } from './container.js';
+import { crc32 } from '../lib/chunks.mjs';
 import { zlibInflate } from './inflate.js';
 import { zlibDeflate } from './deflate.js';
 
