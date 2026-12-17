@@ -20,6 +20,7 @@
 import fs from 'fs';
 import path from 'path';
 import S from '../src/index.js';
+import { parseArgs } from '../lib/cli.mjs';
 
 const USAGE = 'usage: node converters/rgfx2png.js file.rgfx [-o DIR] [--cols N] [--raw] [--list]';
 
@@ -28,20 +29,12 @@ function die(msg) { console.error('rgfx2png: ' + msg); process.exit(1); }
 const safe = (name) => (name || 'unnamed').replace(/[^\w\-]+/g, '_').replace(/^_+|_+$/g, '') || 'unnamed';
 
 function main(argv) {
-  const opt = {};
-  let input = null;
-  for (let i = 0; i < argv.length; i++) {
-    const a = argv[i], val = () => { if (i + 1 >= argv.length) die(`${a} needs a value`); return argv[++i]; };
-    if (a === '-h' || a === '--help') { console.log(USAGE); return; }
-    else if (a === '-o' || a === '--output') opt.output = val();
-    else if (a === '--cols') { opt.cols = +val(); if (!(opt.cols >= 1)) die('--cols: 1 or more'); }
-    else if (a === '--raw') opt.raw = true;
-    else if (a === '--list') opt.list = true;
-    else if (a.startsWith('-')) die(`unknown option ${a}\n${USAGE}`);
-    else if (input === null) input = a;
-    else die(USAGE);
-  }
-  if (input === null) die(USAGE);
+  const args = parseArgs(argv, { usage: USAGE, options: {
+    '--raw': 'flag', '--list': 'flag',
+    '--cols': (v) => { if (!(+v >= 1)) throw new Error('--cols: 1 or more'); return +v; },
+  } });
+  if (args.help) { console.log(USAGE); return; }
+  const { input, opt } = args;
   let p;
   try { p = S.readRgfx(fs.readFileSync(input)); } catch (e) { die(`${input}: ${e.message}`); }
   if (opt.list) {
@@ -64,4 +57,4 @@ function main(argv) {
   console.log(`${dir}: ${written.join(', ') || 'nothing to write'}`);
 }
 
-main(process.argv.slice(2));
+try { main(process.argv.slice(2)); } catch (e) { die(e.message); }

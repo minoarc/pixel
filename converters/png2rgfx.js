@@ -33,6 +33,7 @@
 import fs from 'fs';
 import path from 'path';
 import S from '../src/index.js';
+import { parseArgs, TEXT_OPTIONS } from '../lib/cli.mjs';
 
 const USAGE = 'usage: node converters/png2rgfx.js picture.png [-o out.rgfx] [--tile 8|16 | --sprite WxH]\n' +
   '       [--format indexed|rgb565|argb] [--bank N] [--dither] [--name TEXT] [--asset NAME] [--into FILE.rgfx]\n' +
@@ -42,34 +43,27 @@ const FORMATS = { indexed: S.VFMT_INDEXED8, rgb565: S.VFMT_RGB565, argb: S.VFMT_
 function die(msg) { console.error('png2rgfx: ' + msg); process.exit(1); }
 
 function main(argv) {
-  const opt = { format: 'indexed', bank: 0 };
-  let input = null;
-  for (let i = 0; i < argv.length; i++) {
-    const a = argv[i], val = () => { if (i + 1 >= argv.length) die(`${a} needs a value`); return argv[++i]; };
-    if (a === '-h' || a === '--help') { console.log(USAGE); return; }
-    else if (a === '-o' || a === '--output') opt.output = val();
-    else if (a === '--tile') { opt.tile = +val(); if (opt.tile !== 8 && opt.tile !== 16) die('--tile: 8 or 16'); }
-    else if (a === '--sprite') {
-      const m = /^(\d+)x(\d+)$/i.exec(val());
-      if (!m || +m[1] < 1 || +m[1] > 256 || +m[2] < 1 || +m[2] > 256) die('--sprite: WxH, each 1-256');
-      opt.sprite = [+m[1], +m[2]];
-    } else if (a === '--format') { opt.format = val(); if (!(opt.format in FORMATS)) die('--format: indexed, rgb565 or argb'); }
-    else if (a === '--bank') { opt.bank = +val(); if (!(Number.isInteger(opt.bank) && opt.bank >= 0 && opt.bank < 16)) die('--bank: 0-15'); }
-    else if (a === '--frames') { opt.frames = +val(); if (!(opt.frames >= 1)) die('--frames: 1 or more'); }
-    else if (a === '--origin') {
-      const m = /^(-?\d+),(-?\d+)$/.exec(val());
-      if (!m) die('--origin: X,Y');
-      opt.origin = [+m[1], +m[2]];
-    } else if (a === '--dither') opt.dither = true;
-    else if (a === '--dedupe') opt.dedupe = true;
-    else if (a === '--skip-empty') opt.skipEmpty = true;
-    else if (a === '--into') opt.into = val();
-    else if (['--name', '--asset', '--auth', '--licn', '--desc'].includes(a)) opt[a.slice(2)] = val();
-    else if (a.startsWith('-')) die(`unknown option ${a}\n${USAGE}`);
-    else if (input === null) input = a;
-    else die(USAGE);
-  }
-  if (input === null) die(USAGE);
+  const fail = (msg) => { throw new Error(msg); };
+  const args = parseArgs(argv, { usage: USAGE, defaults: { format: 'indexed', bank: 0 }, options: {
+    ...TEXT_OPTIONS, '--asset': 'text', '--into': 'text',
+    '--dither': 'flag', '--dedupe': 'flag', '--skip-empty': 'flag',
+    '--tile': (v) => (+v === 8 || +v === 16 ? +v : fail('--tile: 8 or 16')),
+    '--sprite': (v) => {
+      const m = /^(\d+)x(\d+)$/i.exec(v);
+      if (!m || +m[1] < 1 || +m[1] > 256 || +m[2] < 1 || +m[2] > 256) fail('--sprite: WxH, each 1-256');
+      return [+m[1], +m[2]];
+    },
+    '--format': (v) => (v in FORMATS ? v : fail('--format: indexed, rgb565 or argb')),
+    '--bank': (v) => (Number.isInteger(+v) && +v >= 0 && +v < 16 ? +v : fail('--bank: 0-15')),
+    '--frames': (v) => (+v >= 1 ? +v : fail('--frames: 1 or more')),
+    '--origin': (v) => {
+      const m = /^(-?\d+),(-?\d+)$/.exec(v);
+      if (!m) fail('--origin: X,Y');
+      return [+m[1], +m[2]];
+    },
+  } });
+  if (args.help) { console.log(USAGE); return; }
+  const { input, opt } = args;
   if (opt.tile && opt.sprite) die('--tile and --sprite: one or the other');
 
   let pic;
@@ -116,4 +110,4 @@ function main(argv) {
   console.log(`${out}: ${what}, ${S.FORMAT_NAMES[format]}${bank ? `, bank ${opt.bank}` : ''} (${bytes.length} bytes)`);
 }
 
-main(process.argv.slice(2));
+try { main(process.argv.slice(2)); } catch (e) { die(e.message); }
