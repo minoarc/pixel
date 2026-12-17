@@ -20,6 +20,7 @@ import { defaultPalette, makePalette } from './quantize.js';
 import { FORMAT_NAMES, RGB565_TRANSPARENT, TRANSPARENT, VFMT_INDEXED8, VFMT_RGB565, argbToValue, rgb565ToArgb, toArgb } from './pixels.js';
 import { decodePng, encodePng } from '../lib/png.mjs';
 import { base64ToBytes, bytesToBase64 } from '../lib/base64.mjs';
+import { makeToolApi, schema } from '../lib/tools.mjs';
 import { ANIM_LOOP, ANIM_PINGPONG, MAX_ENTRIES, MAX_FRAMES, animEntryAt, animPath, animPicture, applyOrder, bankColours, dateText, fitName, imageBytes, insertMap, moveOrder, newAnim, newGraphics, newImage, paletteBytes, readRgfx, remapFrames, remapImages, retileMap, textDate, tileSizeOf, writeRgfx } from './rgfx.js';
 import { cutSheet, dedupeFrames, ellipsePoints, flipH, flipV, floodPoints, linePoints, rectPoints, resizeBuffer, rotate90, sheetOf, shiftWrap } from './draw.js';
 import { convertImage, frameSheet, pictureFrames, sheetPng } from './assets.js';
@@ -29,10 +30,7 @@ export const API_VERSION = 2;
 
 // ---------------------------------------------------------------- input schemas and their check
 
-const sInt = (description, minimum, maximum, def) => ({ type: 'integer', description, minimum, maximum, ...(def !== undefined && { default: def }) });
-const sBool = (description, def) => ({ type: 'boolean', description, ...(def !== undefined && { default: def }) });
-const sStr = (description, extra) => ({ type: 'string', description, ...extra });
-const sObj = (properties, required = [], description) => ({ type: 'object', ...(description && { description }), properties, required, additionalProperties: false });
+const { int: sInt, bool: sBool, str: sStr, obj: sObj } = schema;   // lib/tools.mjs
 
 const S_IMAGE = sInt('The image\'s number, from 0.', 0, 65535);
 const S_FRAME = sInt('The frame\'s number in the image, from 0 (used as tiles, frame n is tile n).', 0, 65534);
@@ -48,41 +46,6 @@ const S_ENTRIES = { type: 'array', minItems: 1, maxItems: MAX_ENTRIES, descripti
   items: sObj({ frame: { ...S_FRAME, description: 'The frame shown, from 0.' }, ticks: sInt('How long it shows, in ticks of 1/60 s, 1 to 65535.', 1, 65535, 8) }, ['frame']) };
 const S_TILE = sInt('The tile it animates when the image is used as tiles: wherever a tile map places this tile (1 on), the game shows the entries\' frames in turn, as water or a torch does. 0 for none.', 0, 65534);
 const S_SCALE = (def, max) => sInt(`Each pixel drawn as scale x scale pixels, 1 to ${max}.`, 1, max, def);
-
-const typeOf = (v) => (v === null ? 'null' : Array.isArray(v) ? 'array' : Number.isInteger(v) ? 'integer' : typeof v);
-const TYPE_WORDS = { integer: 'a whole number', number: 'a number', string: 'a string', boolean: 'true or false', array: 'an array', object: 'an object', null: 'null' };
-
-// The input checked against a schema, with defaults filled in; throws an Error that names the field.
-export function checkInput(schema, v, where = 'input') {
-  const types = [].concat(schema.type || []), t = typeOf(v);
-  if (types.length && !types.includes(t) && !(t === 'integer' && types.includes('number')))
-    throw new Error(`${where} must be ${types.map((x) => TYPE_WORDS[x]).join(' or ')}${t === 'undefined' ? '' : `, not ${JSON.stringify(v)}`}.`);
-  if (t === 'integer' || t === 'number') {
-    if (t === 'number' && !Number.isFinite(v)) throw new Error(`${where} must be a finite number.`);
-    if ((schema.minimum !== undefined && v < schema.minimum) || (schema.maximum !== undefined && v > schema.maximum))
-      throw new Error(`${where} must be from ${schema.minimum} to ${schema.maximum}, not ${v}.`);
-  }
-  if (t === 'string') {
-    if (schema.enum && !schema.enum.includes(v)) throw new Error(`${where} must be one of ${schema.enum.map((x) => JSON.stringify(x)).join(', ')}, not ${JSON.stringify(v)}.`);
-    if (schema.maxLength !== undefined && v.length > schema.maxLength) throw new Error(`${where} is ${v.length} characters long; ${schema.maxLength} at most.`);
-  }
-  if (t === 'array') {
-    if (schema.minItems !== undefined && v.length < schema.minItems) throw new Error(`${where} needs at least ${schema.minItems} item${schema.minItems > 1 ? 's' : ''}.`);
-    if (schema.maxItems !== undefined && v.length > schema.maxItems) throw new Error(`${where} has ${v.length} items; ${schema.maxItems} at most.`);
-    return schema.items ? v.map((x, i) => checkInput(schema.items, x, `${where}[${i}]`)) : v.slice();
-  }
-  if (t === 'object' && schema.properties) {
-    const out = {};
-    for (const k of Object.keys(v)) {
-      if (!(k in schema.properties)) throw new Error(`${where} has no field "${k}"; its fields are ${Object.keys(schema.properties).join(', ') || 'none'}.`);
-      if (v[k] !== undefined) out[k] = checkInput(schema.properties[k], v[k], `${where}.${k}`);
-    }
-    for (const k of schema.required || []) if (out[k] === undefined) throw new Error(`${where}.${k} is required: ${schema.properties[k].description}`);
-    for (const [k, s] of Object.entries(schema.properties)) if (out[k] === undefined && s.default !== undefined) out[k] = s.default;
-    return out;
-  }
-  return v;
-}
 
 // ---------------------------------------------------------------- finding things
 
@@ -876,9 +839,6 @@ function forHost(schema, files) {
   }
   return { ...schema, properties };
 }
-const plainJson = (v) => JSON.parse(JSON.stringify(v));
-export const toolInfo = (t) => ({ name: t.name, title: t.title, description: t.description, inputSchema: t.inputSchema, readOnly: t.readOnly });
-
 // The API over a host: { version, app, tools, call(name, input), change(fn), and one method a tool }.
 // host: graphics(), replace(p), selection(), select({ kind, index, frame, entry, bank }), snapshot(),
 // rollback(), changed(name), undo(), redo(), and optionally editorState() and files (the MCP server:
@@ -886,23 +846,13 @@ export const toolInfo = (t) => ({ name: t.name, title: t.title, description: t.d
 export function makeApi(host, pageRuns = {}) {
   const tools = API_TOOLS.filter((t) => (!t.page || pageRuns[t.name]) && (!t.files || host.files))
     .map((t) => ({ ...t, inputSchema: forHost(t.inputSchema, !!host.files), ...(t.page && { run: pageRuns[t.name] }) }));
-  const byName = new Map(tools.map((t) => [t.name, t]));
-  const api = { version: API_VERSION, app: 'pixels', tools: tools.map(toolInfo) };
   const wrap = (fn, name) => {
     host.snapshot();
     try { const r = fn(); host.changed(name); return r; } catch (e) { host.rollback(); throw e; }
   };
-  api.call = async (name, input = {}) => {
-    const t = byName.get(name);
-    if (!t) throw new Error(`There is no tool "${name}". The tools are: ${[...byName.keys()].join(', ')}.`);
-    const args = checkInput(t.inputSchema, input ?? {}, 'input');
-    const ctx = { p: host.graphics(), host };
-    const r = t.readOnly || t.bare ? await t.run(args, ctx) : wrap(() => t.run(args, ctx), name);
-    return plainJson(r && typeof r === 'object' && !Array.isArray(r) ? r : { result: r ?? null });
-  };
+  const api = makeToolApi({ tools, version: API_VERSION, app: 'pixels', context: () => ({ p: host.graphics(), host }), transaction: (name, run) => wrap(run, name) });
   // A change made by the page itself through the same undo step and redraw (the Import dialog).
   api.change = (fn) => wrap(fn, 'change');
-  for (const t of tools) api[t.name] = (input) => api.call(t.name, input);
   return api;
 }
 
