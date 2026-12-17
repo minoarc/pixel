@@ -12,16 +12,15 @@ import vm from 'vm';
 import { fileURLToPath } from 'url';
 
 const ROOT = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
-const { FILES, LIBRARY, libName } = await import('../scripts/sync-library.mjs');
+const { FILES, LIBRARY } = await import('../scripts/sync-library.mjs');
+const { compareLibrary } = await import('../lib/build-tools.mjs');
 let checks = 0, failed = 0;
 function check(ok, what) { checks++; if (!ok) { failed++; console.error('FAIL ' + what); } }
 
 // ---------------------------------------------------------------- 1. the copies
 if (fs.existsSync(LIBRARY)) {
-  for (const f of FILES) {
-    const a = fs.readFileSync(path.join(LIBRARY, f)), b = fs.readFileSync(path.join(ROOT, 'lib', libName(f)));
-    check(Buffer.compare(a, b) === 0, `lib/${libName(f)} is the shared library's ${f} byte for byte (npm run sync-library)`);
-  }
+  for (const r of compareLibrary(ROOT, LIBRARY, FILES))
+    check(r.same, r.stray ? `${r.lib} is not one of the library files in scripts/sync-library.mjs` : `${r.lib} is the shared library's ${r.file} byte for byte (npm run sync-library)`);
 } else console.log(`skipped: the shared library is not at ${LIBRARY}, so lib/ is not compared with it`);
 
 // ---------------------------------------------------------------- 2. the store loads

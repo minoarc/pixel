@@ -34,6 +34,7 @@ A Node package with no dependencies (Node 24.22.1 or later):
 | `lib/tools.mjs` | the tool table core: schema builders, the input check and the call wrapper that `src/api.js` builds the API on; an ES module copied from minoarc/library the same way; never edit it here |
 | `lib/mcp.mjs` | the MCP protocol handler and stdio transport the server runs; an ES module copied from minoarc/library the same way; never edit it here |
 | `lib/root-files.mjs` | the server's files, kept inside the root folder: paths out of it, also through links, are refused, and nothing is written through a link (Node only); copied from minoarc/library's `node/` the same way; never edit it here |
+| `lib/build-tools.mjs`, `lib/serve.mjs` | the build steps (joining the modules, filling the page, keeping `lib/` in step) and the local web server that `scripts/build.mjs`, `scripts/sync-library.mjs` and `scripts/serve.mjs` run; copied from minoarc/library's `node/` the same way; never edit them here |
 | `lib/minoarc-theme.css` | the shared Minoarc look (palette in dark and light, header, buttons, dialogs, footer), which the build inlines before the page's own CSS; copied from minoarc/library the same way; never edit it here |
 | `lib/minoarc-picker.js` | the shared project picker the page shows with no project in the address, copied from minoarc/library the same way; never edit it here |
 | `test/` | the tests |
