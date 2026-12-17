@@ -1497,7 +1497,7 @@ async function startProjects() {
     M.persist();
     const { project: want, file: id } = S.readAddress('graphics', location.search), K = S.KINDS.graphics;
     let p = want ? await M.getProject(want) : null;
-    if (!p) p = await MinoarcPicker.ask({ kind: 'graphics', one: K.one, many: K.many, unknown: want });
+    if (!p) p = await MinoarcPicker.ask({ kind: 'graphics', one: K.one, many: K.many, unknown: want, date: S.formatDate });
     project = { id: p.id, name: p.name };
     showProject();
     const files = await M.listFiles(project.id, 'graphics');
