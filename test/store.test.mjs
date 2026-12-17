@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Tests for the shared project store, run by `npm test`, with Node:
 //   1. lib/ holds byte-for-byte copies of the shared library's files, when
-//      the library folder (../library/src) is there; CI has no such folder,
+//      the library folder (../library/src, its core/ and browser/) is there; CI has no such folder,
 //      so there this check is skipped and says so;
 //   2. the store copy loads as a classic script and offers what the page uses;
 //   3. the built page holds the store and the project picker, ahead of the editor.
@@ -12,15 +12,15 @@ import vm from 'vm';
 import { fileURLToPath } from 'url';
 
 const ROOT = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
-const { FILES, LIBRARY } = await import('../scripts/sync-library.mjs');
+const { FILES, LIBRARY, libName } = await import('../scripts/sync-library.mjs');
 let checks = 0, failed = 0;
 function check(ok, what) { checks++; if (!ok) { failed++; console.error('FAIL ' + what); } }
 
 // ---------------------------------------------------------------- 1. the copies
 if (fs.existsSync(LIBRARY)) {
   for (const f of FILES) {
-    const a = fs.readFileSync(path.join(LIBRARY, f)), b = fs.readFileSync(path.join(ROOT, 'lib', f));
-    check(Buffer.compare(a, b) === 0, `lib/${f} is the shared library's file byte for byte (npm run sync-library)`);
+    const a = fs.readFileSync(path.join(LIBRARY, f)), b = fs.readFileSync(path.join(ROOT, 'lib', libName(f)));
+    check(Buffer.compare(a, b) === 0, `lib/${libName(f)} is the shared library's ${f} byte for byte (npm run sync-library)`);
   }
 } else console.log(`skipped: the shared library is not at ${LIBRARY}, so lib/ is not compared with it`);
 

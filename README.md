@@ -22,7 +22,7 @@ A Node package with no dependencies (Node 24.22.1 or later):
 | `scripts/api-doc.mjs` | writes `docs/api.md` and the tool list in this README from the tool table |
 | `docs/api.md` | every tool of the API, with its input fields |
 | `scripts/serve.mjs` | serves `dist/` on `127.0.0.1` to try the page over http |
-| `lib/minoarc-store.js` | the shared project store, a byte-for-byte copy from minoarc/library: `npm run sync-library` (`scripts/sync-library.mjs`) refreshes it, and a test fails when the copy drifts; never edit it here |
+| `lib/minoarc-store.js` | the shared project store, a byte-for-byte copy from minoarc/library (its `browser/` part; the `.mjs` files below come from its `core/` part, which runs without a browser): `npm run sync-library` (`scripts/sync-library.mjs`) refreshes it, and a test fails when the copy drifts; never edit it here |
 | `lib/chunks.mjs` | the Minoarc chunk container, CRC-32 and UTF-8 helpers, an ES module copied from minoarc/library the same way; `src/` imports it; never edit it here |
 | `lib/deflate.mjs` | deflate, zlib and gzip, an ES module copied from minoarc/library the same way; `src/` imports it; never edit it here |
 | `lib/png.mjs` | PNG reading and writing, an ES module copied from minoarc/library the same way; it imports `chunks.mjs` and `deflate.mjs` beside it; never edit it here |
