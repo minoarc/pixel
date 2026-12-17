@@ -22,6 +22,7 @@ import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { API_MD, README, apiDoc, readmeWith } from './api-doc.mjs';
+import { MINOARC_FAVICON, MINOARC_LOGO_SVG } from '../lib/brand.mjs';
 import { bundle as joinModules, fillPage } from '../lib/build-tools.mjs';
 
 const ROOT = path.dirname(path.dirname(fileURLToPath(import.meta.url)));   // scripts/ is one below the root
@@ -32,6 +33,7 @@ const page = (file, fills) => fillPage(ROOT, file, fills);
 
 // The whole page, as dist/index.html holds it.
 export const pageHtml = () => page('page/index.html', [['/*PIXELS_JS*/', bundle()],
+  ['<!--MINOARC_FAVICON-->', MINOARC_FAVICON, 'html'], ['<!--MINOARC_LOGO-->', MINOARC_LOGO_SVG, 'html'],
   ['/*MINOARC_STORE*/', fs.readFileSync(path.join(ROOT, 'lib', 'minoarc-store.js'), 'utf8')],
   ['/*MINOARC_PICKER*/', fs.readFileSync(path.join(ROOT, 'lib', 'minoarc-picker.js'), 'utf8')],
   ['/*MINOARC_FILES*/', fs.readFileSync(path.join(ROOT, 'lib', 'minoarc-files.js'), 'utf8')],
