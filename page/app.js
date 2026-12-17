@@ -1333,15 +1333,10 @@ const HELP_TABS = {
       : 'this browser has no WebMCP, so the tools are not offered to agents. WebMCP is in an origin trial in Chrome 149 and Edge 150; locally, enable <code>chrome://flags/#enable-webmcp-testing</code>.'}</p>
     <h4>The ${minoarc.tools.length} tools</h4><dl>${minoarc.tools.map((t) => `<dt>${esc(t.name)}</dt><dd>${esc(t.title)}${t.readOnly ? ' (reads only)' : ''}</dd>`).join('')}</dl>`,
 };
-let helpTab = 'Drawing';
-function renderHelp() {
-  $('h-tabs').innerHTML = Object.keys(HELP_TABS).map((t) => `<button type="button" data-t="${t}" class="${t === helpTab ? 'sel' : ''}">${t}</button>`).join('');
-  $('h-body').innerHTML = HELP_TABS[helpTab]();
-}
-function openHelp(tab) { if (tab) helpTab = tab; renderHelp(); $('help').showModal(); }
+// The help dialog and its tabs (lib/minoarc-page.js).
+const help = MinoarcPage.helpDialog({ tabs: HELP_TABS, first: 'Drawing' });
+const renderHelp = help.render, openHelp = help.open;
 $('helpbtn').onclick = () => openHelp();
-$('h-close').onclick = $('h-x').onclick = () => $('help').close();
-$('h-tabs').onclick = (e) => { const b = e.target.closest('button'); if (b) { helpTab = b.dataset.t; renderHelp(); } };
 
 // ---------------------------------------------------------------- files
 
@@ -1498,7 +1493,7 @@ function showProject() {
 }
 async function startProjects() {
   try {
-    await M.open(() => status('A newer Minoarc page changed the project store: reload this page.', true));
+    await M.open(() => status(MinoarcPage.NEWER_STORE, true));
     M.persist();
     const { project: want, file: id } = S.readAddress('graphics', location.search), K = S.KINDS.graphics;
     let p = want ? await M.getProject(want) : null;
@@ -1543,14 +1538,16 @@ async function fromOtherTab(m) {
       const rec = await M.getFile(file.id);
       let theirs = null;
       try { theirs = rec && content(S.readRgfx(rec.bytes)); } catch { theirs = null; }
-      if (theirs && !sameBytes(theirs, content(P))) { elsewhere = true; clearTimeout(storeTimer); storeTimer = 0; $('elsewhere').showModal(); }
+      if (theirs && !sameBytes(theirs, content(P))) { elsewhere = true; clearTimeout(storeTimer); storeTimer = 0; elsewhereAsk.show(); }
     }
   }
   renderFileList();
 }
-$('ew-load').onclick = async () => { $('elsewhere').close(); elsewhere = false; try { await loadFile(file.id); status('Loaded the version from the other tab.'); } catch (e) { status(e.message, true); } };
-$('ew-keep').onclick = () => { $('elsewhere').close(); elsewhere = false; storeNow(); status('Kept this version.'); };
-$('elsewhere').oncancel = (e) => e.preventDefault();
+// "Changed in another tab" (lib/minoarc-page.js): load that version, or keep this one.
+const elsewhereAsk = MinoarcPage.elsewhereDialog({
+  onLoad: async () => { elsewhere = false; try { await loadFile(file.id); status('Loaded the version from the other tab.'); } catch (e) { status(e.message, true); } },
+  onKeep: () => { elsewhere = false; storeNow(); status('Kept this version.'); },
+});
 $('gfxsel').onchange = async (e) => {
   const v = e.target.value;
   e.target.blur();
