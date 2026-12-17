@@ -13,17 +13,17 @@
 // and WebMCP offer in the page, on one graphics file held in memory with its undo
 // steps, plus openFile and saveFile, and paths for importPng, exportPng and
 // exportBin. Files are read and written only inside the root folder
-// (mcp/files.mjs). No shell, no network.
+// (lib/root-files.mjs). The protocol is lib/mcp.mjs. No shell, no network.
 
 import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import S from '../src/index.js';
-import { rootFiles } from './files.mjs';
+import { makeMcpHandler, serveMcpLines } from '../lib/mcp.mjs';
+import { rootFiles } from '../lib/root-files.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const VERSION = JSON.parse(fs.readFileSync(path.join(HERE, '..', 'package.json'), 'utf8')).version || '0.0.0';
-const PROTOCOLS = ['2025-11-25', '2025-06-18', '2025-03-26'];
 const log = (...a) => process.stderr.write(`minoarc-pixels-mcp: ${a.join(' ')}\n`);
 
 const INSTRUCTIONS = `Minoarc Pixels: palettes, images and animations for the Minoarc console, in .rgfx graphics files.
@@ -54,45 +54,16 @@ function args(argv) {
 export function makeServer(rootDir) {
   const host = S.memoryHost();
   host.files = rootFiles(rootDir);
+  host.files.opened = null;
   const api = S.makeApi(host);
   const table = new Map(S.API_TOOLS.map((t) => [t.name, t]));
-  const tools = api.tools.map((t) => {
+  // The table says more than readOnly: which tools write files, which destroy, which can be repeated.
+  const annotations = (t) => {
     const d = table.get(t.name), writes = !!d.writesFiles, readOnly = d.readOnly && !writes;
-    return { name: t.name, title: t.title, description: t.description, inputSchema: t.inputSchema,
-      annotations: { title: t.title, readOnlyHint: readOnly, destructiveHint: !readOnly && !!(d.destructive || writes), idempotentHint: !!(d.idempotent || d.readOnly), openWorldHint: false } };
-  });
-  // One JSON-RPC message in, the answer out (null for a notification).
-  async function handle(msg) {
-    const isObj = msg && typeof msg === 'object' && !Array.isArray(msg);
-    const id = isObj && (typeof msg.id === 'string' || typeof msg.id === 'number') ? msg.id : null;
-    const reply = (result) => ({ jsonrpc: '2.0', id, result });
-    const fail = (code, message) => ({ jsonrpc: '2.0', id, error: { code, message } });
-    if (!isObj || msg.jsonrpc !== '2.0' || typeof msg.method !== 'string') return fail(-32600, 'Invalid request: a JSON-RPC 2.0 message with a method is expected.');
-    const note = !('id' in msg);
-    const params = msg.params ?? {};
-    if (note) return null;                       // notifications/initialized, notifications/cancelled, ...: nothing to answer
-    if (typeof params !== 'object' || Array.isArray(params)) return fail(-32602, 'params must be an object.');
-    switch (msg.method) {
-      case 'initialize': {
-        const asked = params.protocolVersion;
-        return reply({ protocolVersion: PROTOCOLS.includes(asked) ? asked : PROTOCOLS[0], capabilities: { tools: { listChanged: false } },
-          serverInfo: { name: 'minoarc-pixels', title: 'Minoarc Pixels', version: VERSION }, instructions: INSTRUCTIONS });
-      }
-      case 'ping': return reply({});
-      case 'tools/list': return reply({ tools });
-      case 'tools/call': {
-        if (typeof params.name !== 'string') return fail(-32602, 'tools/call needs params.name, the tool\'s name.');
-        if (!table.has(params.name) || !tools.some((t) => t.name === params.name)) return fail(-32602, `There is no tool "${params.name}".`);
-        if (params.arguments !== undefined && (typeof params.arguments !== 'object' || params.arguments === null || Array.isArray(params.arguments)))
-          return fail(-32602, 'params.arguments must be an object.');
-        try { return reply(S.mcpContent(await api.call(params.name, params.arguments ?? {}))); } catch (e) {
-          return reply({ content: [{ type: 'text', text: e && e.message ? e.message : String(e) }], isError: true });
-        }
-      }
-      default: return fail(-32601, `Method not found: ${msg.method}.`);
-    }
-  }
-  return { handle, tools, host };
+    return { title: t.title, readOnlyHint: readOnly, destructiveHint: !readOnly && !!(d.destructive || writes), idempotentHint: !!(d.idempotent || d.readOnly), openWorldHint: false };
+  };
+  const handle = makeMcpHandler({ api, name: 'minoarc-pixels', title: 'Minoarc Pixels', version: VERSION, instructions: INSTRUCTIONS, annotations });
+  return { handle, tools: handle.tools, host };
 }
 
 // ---------------------------------------------------------------- stdio
@@ -101,27 +72,7 @@ function serve(rootDir) {
   let server;
   try { server = makeServer(rootDir); } catch (e) { log(`cannot use the root folder ${rootDir}: ${e.message}`); process.exit(1); }
   log(`serving ${server.tools.length} tools; files inside ${server.host.files.root}`);
-  const send = (m) => { if (m) process.stdout.write(JSON.stringify(m) + '\n'); };
-  let queue = Promise.resolve(), buffer = '';
-  const take = (line) => {
-    if (!line.trim()) return;
-    let msg;
-    try { msg = JSON.parse(line); } catch { send({ jsonrpc: '2.0', id: null, error: { code: -32700, message: 'Parse error: a line is not JSON.' } }); return; }
-    queue = queue.then(async () => {
-      if (Array.isArray(msg)) {                  // a batch (protocol 2025-03-26)
-        if (!msg.length) return send({ jsonrpc: '2.0', id: null, error: { code: -32600, message: 'Invalid request: an empty batch.' } });
-        const out = (await Promise.all(msg.map((m) => server.handle(m)))).filter(Boolean);
-        if (out.length) process.stdout.write(JSON.stringify(out) + '\n');
-      } else send(await server.handle(msg));
-    }).catch((e) => log('internal error:', e && e.stack || e));
-  };
-  process.stdin.setEncoding('utf8');
-  process.stdin.on('data', (chunk) => {
-    buffer += chunk;
-    let i;
-    while ((i = buffer.indexOf('\n')) >= 0) { take(buffer.slice(0, i).replace(/\r$/, '')); buffer = buffer.slice(i + 1); }
-  });
-  process.stdin.on('end', () => { take(buffer); queue.then(() => process.exit(0)); });
+  serveMcpLines(server.handle, { input: process.stdin, write: (t) => process.stdout.write(t), log, onEnd: () => process.exit(0) });
 }
 
 const direct = (() => { try { return fs.realpathSync(process.argv[1]) === fileURLToPath(import.meta.url); } catch { return false; } })();
