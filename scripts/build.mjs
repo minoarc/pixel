@@ -11,7 +11,7 @@
 // lib/minoarc-files.js) and the editor (page/app.js) inlined; docs/api.md and the README's tool list are
 // written from the tool table (scripts/api-doc.mjs).
 // The library is src/, ES modules, with lib/*.mjs from minoarc/library:
-// bundle() joins them, in the order index.js imports them, into one script
+// bundle() (lib/build-tools.mjs) joins them, in the order index.js imports them, into one script
 // that sets globalThis.PIXELS. The modules keep to a form this can join without
 // a bundler: one-line `import { ... } from './x.js'` (or '../lib/x.mjs'; a lib
 // file may import a lib file beside it, './y.mjs', when index.js imports that
@@ -22,45 +22,13 @@ import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { API_MD, README, apiDoc, readmeWith } from './api-doc.mjs';
+import { bundle as joinModules, fillPage } from '../lib/build-tools.mjs';
 
 const ROOT = path.dirname(path.dirname(fileURLToPath(import.meta.url)));   // scripts/ is one below the root
-const SRC = path.join(ROOT, 'src');
-const IMPORT = /^import \{[^}]*\} from '(\.\/[\w-]+\.js|\.\.\/lib\/[\w-]+\.mjs)';$/;
-const LIB_IMPORT = /^import \{[^}]*\} from '\.\/([\w-]+\.mjs)';$/;     // in lib/: a lib file beside it
 
-// src/ (and lib/*.mjs) as one classic script: the modules in the order index.js imports them, then index.js.
-export function bundle() {
-  const index = fs.readFileSync(path.join(SRC, 'index.js'), 'utf8');
-  const order = [...index.matchAll(/^import \{[^}]*\} from '(\.\/[\w-]+\.js|\.\.\/lib\/[\w-]+\.mjs)';$/gm)]
-    .map((m) => m[1].startsWith('./') ? 'src/' + m[1].slice(2) : m[1].slice(3)).concat('src/index.js');
-  const parts = order.map((name) => {
-    const text = fs.readFileSync(path.join(ROOT, name), 'utf8');
-    const joined = (l) => IMPORT.test(l) || (name.startsWith('lib/') && LIB_IMPORT.test(l));
-    for (const line of text.split('\n')) {
-      const sib = name.startsWith('lib/') && line.match(LIB_IMPORT);
-      if (sib && !order.includes('lib/' + sib[1])) throw new Error(`${name} imports lib/${sib[1]}, which src/index.js must import too`);
-      if (/^\s*(import|export)\b/.test(line) && !joined(line) &&
-          !/^export (function|const|let|class) /.test(line) && line !== 'export default PIXELS;')
-        throw new Error(`${name}: "${line.trim()}" is not a form scripts/build.mjs can join`);
-    }
-    const body = text.split('\n')
-      .filter((l) => !joined(l) && l !== 'export default PIXELS;')
-      .map((l) => l.replace(/^export (function|const|let|class) /, '$1 '))
-      .join('\n');
-    return `// ---- ${name}\n${body}`;
-  });
-  return `(function () {\n'use strict';\n${parts.join('\n')}\nglobalThis.PIXELS = PIXELS;\n})();\n`;
-}
-
-// The page with its placeholders filled; </ is written <\/ so nothing ends the script early.
-function page(file, fills) {
-  let html = fs.readFileSync(path.join(ROOT, file), 'utf8');
-  for (const [marker, value] of fills) {
-    if (html.split(marker).length !== 2) throw new Error(`${file} must hold ${marker} once`);
-    html = html.replace(marker, () => value.replace(/<\//g, '<\\/'));
-  }
-  return html;
-}
+// src/ (and lib/*.mjs) as one classic script (lib/build-tools.mjs).
+export const bundle = () => joinModules(ROOT, 'PIXELS');
+const page = (file, fills) => fillPage(ROOT, file, fills);
 
 // The whole page, as dist/index.html holds it.
 export const pageHtml = () => page('page/index.html', [['/*PIXELS_JS*/', bundle()],
