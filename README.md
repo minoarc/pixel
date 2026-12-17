@@ -18,7 +18,7 @@ A Node package with no dependencies (Node 24.22.1 or later):
 | `src/` | the graphics library, ES modules: the chunk container (`lib/chunks.mjs`, from minoarc/library), palettes and quantisation (`quantize.js`), the console's pixel formats (`pixels.js`), deflate decompression and compression (`lib/deflate.mjs`, from minoarc/library), PNG reading and writing (`lib/png.mjs`, from minoarc/library), `.rgfx` files (`rgfx.js`), drawing and sheets (`draw.js`), pictures to assets and back (`assets.js`), the tools for scripts and agents (`api.js`) and their WebMCP registration (`lib/webmcp.mjs`, from minoarc/library); `index.js` gathers them as one object |
 | `converters/` | `png2rgfx.js` and `rgfx2png.js`: PNG pictures to graphics files and back from the command line, on the same library |
 | `scripts/build.mjs` | builds `dist/index.html`: the page with the library (its modules joined into one script) and the editor inlined |
-| `mcp/` | the MCP server (`server.mjs`) and its file access inside the root folder (`files.mjs`) |
+| `mcp/` | the MCP server (`server.mjs`), on `lib/mcp.mjs` (the protocol) and `lib/root-files.mjs` (files inside the root folder) |
 | `scripts/api-doc.mjs` | writes `docs/api.md` and the tool list in this README from the tool table |
 | `docs/api.md` | every tool of the API, with its input fields |
 | `scripts/serve.mjs` | serves `dist/` on `127.0.0.1` to try the page over http |
@@ -32,6 +32,8 @@ A Node package with no dependencies (Node 24.22.1 or later):
 | `lib/kinds.mjs` | the file kinds and their apps, and the page's address (`?project=…&graphics=…`), an ES module copied from minoarc/library the same way; never edit it here |
 | `lib/text.mjs` | HTML escaping, counted nouns, sizes and dates, an ES module copied from minoarc/library the same way; never edit it here |
 | `lib/tools.mjs` | the tool table core: schema builders, the input check and the call wrapper that `src/api.js` builds the API on; an ES module copied from minoarc/library the same way; never edit it here |
+| `lib/mcp.mjs` | the MCP protocol handler and stdio transport the server runs; an ES module copied from minoarc/library the same way; never edit it here |
+| `lib/root-files.mjs` | the server's files, kept inside the root folder: paths out of it, also through links, are refused, and nothing is written through a link (Node only); copied from minoarc/library's `node/` the same way; never edit it here |
 | `lib/minoarc-theme.css` | the shared Minoarc look (palette in dark and light, header, buttons, dialogs, footer), which the build inlines before the page's own CSS; copied from minoarc/library the same way; never edit it here |
 | `lib/minoarc-picker.js` | the shared project picker the page shows with no project in the address, copied from minoarc/library the same way; never edit it here |
 | `test/` | the tests |
